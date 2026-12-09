@@ -112,17 +112,25 @@ These are the M1 acceptance checks. Record pass/fail, do not assume.
 - [ ] Maximise fills the workspace with one panel; restore brings the others back.
 - [ ] Closing a panel removes it and keeps at least one focus target.
 - [ ] A fifth panel is refused with a message.
-- [ ] **Focus** hides rail and sidebars; exiting restores them.
+- [ ] With two or more pages open, the tab strip lists them; tapping a tab focuses
+      that page, its close control removes only that panel, and the **+** opens another.
+- [ ] **Focus** maximises the active page and hides rail and sidebars; exiting restores
+      the tiled workspace and the sidebars.
+- [ ] Rail **Folders** and **Pages** toggles hide/show each column; force-stop and
+      relaunch, and the same columns are still hidden (or visible).
 - [ ] Rotate to portrait: narrow shell shows pages, opening one shows the workspace with
       a back arrow.
-- [ ] Android back from the workspace returns to pages; back from Settings returns to
-      the workspace.
+- [ ] Android back from full screen returns to the tiled workspace; back from the
+      workspace returns to pages; back from Settings returns to the workspace.
 
 **Page, media, export**
 
-- [ ] The top-bar slider and ±10% buttons zoom the focused page from 60% to 300%; the
-      percentage label follows, and reset returns it to 100% with the page centred. A
-      narrow workspace hides the ± buttons but keeps the slider, label, and reset.
+- [ ] The top-bar slider and ±10% buttons zoom the focused page from 10% to 600%; 100%
+      sits around the middle of the slider track, the percentage label follows, and
+      reset returns it to 100% with the page centred. A narrow workspace hides the ±
+      buttons but keeps the slider, label, and reset.
+- [ ] At 600% one-finger drawing still lands under the stylus/finger with no offset; at
+      10% the page is a small overview and pan stops before the page is lost.
 - [ ] Two fingers on a page pan it; a pinch zooms around the point between the fingers.
       One finger still draws and does not leave a stray stroke when the second finger lands.
 - [ ] Pan is clamped: the page cannot be dragged entirely off the canvas.
@@ -134,6 +142,17 @@ These are the M1 acceptance checks. Record pass/fail, do not assume.
 - [ ] Insert image from the dock shows the image on the page; remove badge deletes it.
 - [ ] Insert link opens the URL in a browser; a bad link shows a message, not a crash.
 - [ ] Insert audio shows a chip; tapping it plays and pauses.
+- [ ] Tapping the mic asks for microphone permission once; denying it shows a message and
+      does not crash. Allowing it opens the recording dialog.
+- [ ] Record starts only after tapping **Record**, the timer advances while recording, and
+      **Stop** moves to review with the recorded duration.
+- [ ] Play/pause in review works before saving; **Save to page** adds a Voice note chip
+      showing the same duration, and tapping the chip plays it.
+- [ ] **Discard** asks for confirmation and deletes the clip; closing the review dialog
+      without saving leaves no orphan chip.
+- [ ] Deleting a voice note chip asks first; confirming removes the chip and the local
+      file. Cancelling keeps both.
+- [ ] Force-stop and relaunch: the saved voice note is still on the page and still plays.
 - [ ] Export PDF and PNG, save to Downloads, open both files: ink and guides match the
       page, images appear, link/audio chips appear.
 - [ ] Force-stop the app from Settings, reopen: pages, strokes, media, and last page

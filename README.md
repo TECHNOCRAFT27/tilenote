@@ -14,18 +14,24 @@ a Jetpack Compose shell around a custom Android `View` that draws ink with `Canv
   one panel is full width, two split side by side, three use one large panel plus two
   stacked, four become a grid. Switch between **Auto**, **Main**, and **Grid**, drag the
   split handles, focus a panel, maximise it, or close it. Undo history is per panel.
+  A tab strip lists the open pages once there is more than one, and **Focus** maximises
+  the active page and hides the side columns for full-screen writing.
 - **Tool dock**: pen, pencil, highlighter, eraser; three quick sizes plus a continuous
   thickness slider; an eight-colour ink palette plus six highlighter colours; a custom
   HSV colour picker with a saved dock palette; undo/redo. All controls are touch-sized.
 - **Paper styles**: dots, ruled, or blank, applied to every page from Settings.
-- **Media on the page**: insert an image, a link, or an audio clip. Images and audio are
-  copied into app-private storage so they keep working after the picker grant expires.
+- **Media on the page**: insert an image, a link, or an audio clip, or record a voice
+  note with the microphone. Images, audio, and recordings are copied into app-private
+  storage so they keep working after the picker grant expires. Recordings show their
+  duration, play/pause from the page, and ask before deletion.
 - **Export**: write the focused page to a user-chosen PDF or PNG through the Storage
   Access Framework (no storage permission).
-- **Canvas viewport** from 60% to 300%: two-finger pinch zoom and two-finger pan on the
-  page, a top-bar slider (with ±10% buttons where space allows), and a reset-to-100%
-  control. Each open panel keeps its own viewport, and pan is clamped so the page cannot
-  be lost.
+- **Canvas viewport** from 10% to 600%: two-finger pinch zoom and two-finger pan on the
+  page, a logarithmic top-bar slider (with ±10% buttons where space allows), and a
+  reset-to-100% control. Each open panel keeps its own viewport, and pan is clamped so
+  the page cannot be lost.
+- **Remembered sidebars**: the folder and page columns can be hidden from the rail, and
+  their visibility survives a relaunch.
 - **Local persistence** to one versioned JSON file with crash-safe writes, saved after
   every change. Notebook folders are derived from the notebook's subject, so the library
   schema did not need a migration.
@@ -50,7 +56,7 @@ tilt, hover, palm rejection, text layer, page reordering, or partial-pixel erasi
 
 Below 900 dp the shell collapses to the rail plus the pages column; opening a page
 shows the workspace alone with a back arrow. Android back follows the same path
-(workspace → pages, settings → workspace, focus → full shell).
+(workspace → pages, settings → workspace, full screen → tiled shell).
 
 ## Build and run
 
@@ -110,14 +116,16 @@ prototype/                   throwaway HTML exploration (not built or shipped)
 ## Data
 
 - File: app-private `files/tilenote/library.json`.
-- Media: app-private `files/media/`; referenced by absolute path in the JSON.
+- Media: app-private `files/media/`; referenced by absolute path in the JSON. Voice notes
+  are `voice-<uuid>.m4a` in the same folder.
 - Format: pretty-printed JSON with `schemaVersion`.
 - Every change is written to a temp file, flushed with `fsync`, preceded by a `.bak`
   copy, then moved into place atomically.
 - If the primary file is corrupt, the backup is read.
 - A file from a newer schema is refused instead of silently losing fields.
-- Panel layout, split ratios, per-panel viewport, and tool choices are session state;
-  only the library, saved custom colours, and the last-open notebook/page id are persisted.
+- Panel layout, split ratios, per-panel viewport, open tabs, full-screen state, and tool
+  choices are session state. The library, paper style, sidebar visibility, saved custom
+  colours, and the last-open notebook/page id are persisted.
 
 ## Pinned toolchain
 
@@ -136,15 +144,15 @@ staying on AGP 8.13.x keeps the build on a stable, well-understood Gradle plugin
 
 ## Verified vs unverified
 
-Verified on this machine (2026-12-08) inside `tilenote-android:36`:
+Verified on this machine (2026-12-09) inside `tilenote-android:36`:
 
 | Check | Result |
 | --- | --- |
 | `:app:assembleDebug` | **passes** — `app/build/outputs/apk/debug/app-debug.apk` |
-| APK size | 12,125,077 bytes (≈ 11.6 MiB) |
+| APK size | 12,157,881 bytes (≈ 11.6 MiB) |
 | `aapt2 dump badging` | package `dev.tilenote.app`, minSdk 26, target/compile 36, launchable `dev.tilenote.app.MainActivity` |
 | Native ABIs | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (arm64 covers the Redmi Pad SE) |
-| `:core:document:test` | **16 / 16 pass** — codec with elements, newer-schema refusal, legacy defaults, saved custom colours, paper styles, atomic store + backup recovery, empty library, undo/redo, eraser geometry, Auto-Tile solver (1–4 panels, main/grid, clamping) |
+| `:core:document:test` | **18 / 18 pass** — codec with elements and voice-note duration, newer-schema refusal, legacy defaults, saved custom colours, UI preferences, zoom/log-slider mapping, paper styles, atomic store + backup recovery, empty library, undo/redo, eraser geometry, Auto-Tile solver (1–4 panels, main/grid, clamping) |
 | `:app:lintDebug` | build passes; **0 errors, 10 warnings** (five “newer dependency” notes and five KTX style suggestions) |
 
 The five dependency warnings are deliberate: `activity-compose 1.13.0`, `lifecycle 2.11.1`
@@ -154,10 +162,13 @@ and AGP 8.13.2 means pinning their last compatible releases.
 **Not verified yet — requires the tablet:**
 
 - Compose rendering on a real display, touch drawing, marker translucency, eraser feel.
-- Two-finger pan/pinch feel, viewport clamping, slider drag inside the scrollable dock,
+- Two-finger pan/pinch feel, viewport clamping at 10% and 600%, the log-slider feel,
   and media-chip alignment at the end of a gesture.
+- Tab strip hit targets, tab close, and full-screen enter/exit with multiple panels.
+- Sidebar visibility surviving a force-stop, and the rail toggles at tablet width.
 - Auto-Tile resizing by finger, panel focus/maximise/close, per-panel undo isolation.
-- Media insertion (image/link/audio), audio playback, and SAF export on HyperOS.
+- Media insertion (image/link/audio), voice recording and permission handling, audio
+  playback, and SAF export on HyperOS.
 - Persistence across a process kill, rotation, Android back, focus/master transitions.
 - HyperOS install behaviour (`INSTALL_FAILED_USER_RESTRICTED` and friends).
 - Performance on the Snapdragon 680 with several open panels and media-heavy pages.

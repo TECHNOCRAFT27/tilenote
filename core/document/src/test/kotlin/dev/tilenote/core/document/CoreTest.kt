@@ -6,6 +6,7 @@ import dev.tilenote.core.document.edit.eraseHits
 import dev.tilenote.core.document.layout.TileLayout
 import dev.tilenote.core.document.layout.TileMode
 import dev.tilenote.core.document.model.AppSettings
+import dev.tilenote.core.document.model.CanvasZoom
 import dev.tilenote.core.document.model.Element
 import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.LIBRARY_SCHEMA
@@ -16,6 +17,7 @@ import dev.tilenote.core.document.model.PaperStyle
 import dev.tilenote.core.document.model.Pt
 import dev.tilenote.core.document.model.Stroke
 import dev.tilenote.core.document.model.ToolId
+import dev.tilenote.core.document.model.UiPrefs
 import dev.tilenote.core.document.store.LibraryStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,7 +48,7 @@ class CoreTest {
             elements = listOf(
                 Element("e1", ElementKind.LINK, 100f, 100f, 400f, 80f, "Docs", "https://example.com"),
                 Element("e2", ElementKind.IMAGE, 100f, 500f, 500f, 300f, "", "img.png"),
-                Element("e3", ElementKind.AUDIO, 100f, 900f, 320f, 72f, "Lecture 3", "a.m4a"),
+                Element("e3", ElementKind.AUDIO, 100f, 900f, 320f, 72f, "Lecture 3", "a.m4a", 12_000L),
             ),
         )
         val notebook = Notebook("n1", "Cell Biology", "Biology", listOf(page))
@@ -87,6 +89,26 @@ class CoreTest {
         assertEquals(emptyList<Element>(), library.notebooks.first().pages.first().elements)
         assertEquals(PaperStyle.DOTS, library.settings.paperStyle)
         assertEquals(emptyList<Int>(), library.settings.savedColors)
+
+        val oldElement = """
+            {
+              "schemaVersion": 1,
+              "notebooks": [
+                {
+                  "id": "n", "title": "N",
+                  "pages": [ {
+                    "id": "p", "title": "P",
+                    "elements": [
+                      { "id": "e", "kind": "audio", "x": 0, "y": 0,
+                        "width": 10, "height": 10, "target": "a.m4a" }
+                    ]
+                  } ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val old = LibraryCodec.decode(oldElement)
+        assertEquals(0L, old.notebooks.first().pages.first().elements.first().durationMs)
     }
 
     @Test
@@ -96,6 +118,29 @@ class CoreTest {
         val decoded = LibraryCodec.decode(LibraryCodec.encode(library))
         assertEquals(colors, decoded.settings.savedColors)
         assertEquals(LIBRARY_SCHEMA, decoded.schemaVersion)
+    }
+
+    @Test
+    fun `ui preferences round trip and legacy files use defaults`() {
+        val prefs = UiPrefs(foldersVisible = false, pagesVisible = false)
+        val library = Library(settings = AppSettings(ui = prefs))
+        val decoded = LibraryCodec.decode(LibraryCodec.encode(library))
+        assertEquals(prefs, decoded.settings.ui)
+
+        val legacy = """{ "schemaVersion": 1, "notebooks": [] }"""
+        assertEquals(UiPrefs(), LibraryCodec.decode(legacy).settings.ui)
+    }
+
+    @Test
+    fun `canvas zoom clamps and survives the log slider`() {
+        assertEquals(CanvasZoom.MIN, CanvasZoom.clamp(0f))
+        assertEquals(CanvasZoom.MAX, CanvasZoom.clamp(99f))
+        assertEquals(0f, CanvasZoom.toSlider(CanvasZoom.MIN), 0.0001f)
+        assertEquals(1f, CanvasZoom.toSlider(CanvasZoom.MAX), 0.0001f)
+        for (zoom in listOf(0.1f, 0.25f, 0.5f, 1f, 2.5f, 4f, 6f)) {
+            val roundTrip = CanvasZoom.fromSlider(CanvasZoom.toSlider(zoom))
+            assertTrue(abs(roundTrip - zoom) < 0.001f)
+        }
     }
 
     @Test

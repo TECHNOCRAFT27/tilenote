@@ -12,9 +12,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import dev.tilenote.app.export.ExportFormat
 import dev.tilenote.app.export.PageExporter
+import dev.tilenote.app.ui.media.readAudioDurationMs
 import dev.tilenote.core.document.edit.UndoRedo
 import dev.tilenote.core.document.layout.TileLayout
 import dev.tilenote.core.document.layout.TileMode
+import dev.tilenote.core.document.model.CanvasZoom
 import dev.tilenote.core.document.model.Element
 import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.Library
@@ -106,6 +108,7 @@ data class UiState(
     val search: String = "",
     val selectedSubject: String? = null,
     val foldersVisible: Boolean = true,
+    val pagesVisible: Boolean = true,
     val compactOpen: Boolean = false,
     val focus: Boolean = false,
     val canUndo: Boolean = false,
@@ -188,6 +191,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             ),
             panels = listOfNotNull(panel),
             focusedPanelId = panel?.id,
+            foldersVisible = loaded.settings.ui.foldersVisible,
+            pagesVisible = loaded.settings.ui.pagesVisible,
         ).withFlags()
     }
 
@@ -255,7 +260,12 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun focusPanel(panelId: String) {
         if (_state.value.panels.none { it.id == panelId }) return
-        _state.update { it.copy(focusedPanelId = panelId).withFlags().syncLast() }
+        _state.update {
+            it.copy(
+                focusedPanelId = panelId,
+                maximizedPanelId = if (it.focus) panelId else it.maximizedPanelId,
+            ).withFlags().syncLast()
+        }
     }
 
     fun closePanel(panelId: String) {
@@ -273,6 +283,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                 focusedPanelId = nextFocus,
                 maximizedPanelId = st.maximizedPanelId.takeIf { it != panelId },
                 compactOpen = remaining.isNotEmpty() && st.compactOpen,
+                focus = st.focus && remaining.isNotEmpty(),
             ).withFlags().syncLast()
         }
         persist()
@@ -296,9 +307,47 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun setSplitB(value: Float) =
         _state.update { it.copy(splitB = value.coerceIn(TileLayout.MIN_SPLIT_B, TileLayout.MAX_SPLIT_B)) }
 
-    fun toggleFocus() = _state.update { it.copy(focus = !it.focus, section = Section.WORKSPACE) }
+    /** Full-screen writing: hide the side columns and show only the focused page. */
+    fun toggleFullscreen() {
+        _state.update { st ->
+            val panel = st.focusedPanel ?: return@update st.copy(focus = false)
+            if (st.focus) {
+                st.copy(focus = false, maximizedPanelId = null)
+            } else {
+                st.copy(focus = true, maximizedPanelId = panel.id, section = Section.WORKSPACE)
+            }
+        }
+    }
 
-    fun toggleFolders() = _state.update { it.copy(foldersVisible = !it.foldersVisible) }
+    fun toggleFolders() {
+        _state.update { st ->
+            val visible = !st.foldersVisible
+            st.copy(
+                foldersVisible = visible,
+                library = st.library.copy(
+                    settings = st.library.settings.copy(
+                        ui = st.library.settings.ui.copy(foldersVisible = visible),
+                    ),
+                ),
+            )
+        }
+        persist()
+    }
+
+    fun togglePages() {
+        _state.update { st ->
+            val visible = !st.pagesVisible
+            st.copy(
+                pagesVisible = visible,
+                library = st.library.copy(
+                    settings = st.library.settings.copy(
+                        ui = st.library.settings.ui.copy(pagesVisible = visible),
+                    ),
+                ),
+            )
+        }
+        persist()
+    }
 
     fun leaveCompactWorkspace() = _state.update { it.copy(compactOpen = false) }
 
@@ -368,7 +417,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setZoom(value: Float) {
         val id = _state.value.focusedPanel?.id ?: return
-        setPanelViewport(id, value.coerceIn(MIN_ZOOM, MAX_ZOOM), _state.value.panX, _state.value.panY)
+        setPanelViewport(id, CanvasZoom.clamp(value), _state.value.panX, _state.value.panY)
     }
 
     /**
@@ -376,7 +425,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
      * Keeping the viewport on the panel means a split workspace never yanks another page.
      */
     fun setPanelViewport(panelId: String, zoom: Float, panX: Float, panY: Float) {
-        val clampedZoom = zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val clampedZoom = CanvasZoom.clamp(zoom)
         _state.update { current ->
             val panel = current.panels.firstOrNull { it.id == panelId } ?: return@update current
             // The view reports the settled viewport after a zoom; skip the copy when it
@@ -529,9 +578,30 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         target: String,
         width: Float,
         height: Float,
+        durationMs: Long = 0L,
     ) {
         val panel = _state.value.focusedPanel ?: return
-        addElementTo(panel.notebookId, panel.pageId, kind, label, target, width, height)
+        addElementTo(panel.notebookId, panel.pageId, kind, label, target, width, height, durationMs)
+    }
+
+    /** Attach a finished recording to the focused page; the file is already local. */
+    fun attachRecording(file: File, durationMs: Long) {
+        val panel = _state.value.focusedPanel ?: run {
+            file.delete()
+            notify("Open a page before saving a recording.")
+            return
+        }
+        addElementTo(
+            panel.notebookId,
+            panel.pageId,
+            ElementKind.AUDIO,
+            "Voice note",
+            file.absolutePath,
+            440f,
+            84f,
+            durationMs,
+        )
+        notify("Voice note saved to this page.")
     }
 
     private fun addElementTo(
@@ -542,6 +612,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         target: String,
         width: Float,
         height: Float,
+        durationMs: Long = 0L,
     ) {
         val notebook = _state.value.library.notebooks.firstOrNull { it.id == notebookId } ?: return
         val page = notebook.pages.firstOrNull { it.id == pageId } ?: return
@@ -558,6 +629,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             height = height,
             label = label,
             target = target,
+            durationMs = durationMs,
         )
         updatePage(notebookId, pageId, record = true) {
             it.copy(elements = it.elements + element)
@@ -608,6 +680,10 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                 target
             }
             if (result.isFailure) copied?.delete()
+            val audioDuration = result.getOrNull()
+                ?.takeIf { ElementKind.normalize(kind) == ElementKind.AUDIO }
+                ?.let { readAudioDurationMs(it.absolutePath) }
+                ?: 0L
             main.post {
                 result.onSuccess { file ->
                     when (ElementKind.normalize(kind)) {
@@ -639,6 +715,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                             file.absolutePath,
                             440f,
                             84f,
+                            audioDuration,
                         )
                         else -> addElementTo(
                             panel.notebookId,
@@ -835,8 +912,6 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val MAX_SAVED_COLORS = 8
-        const val MIN_ZOOM = 0.6f
-        const val MAX_ZOOM = 3.0f
     }
 
     class Factory(private val application: Application) : ViewModelProvider.Factory {

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -60,6 +63,7 @@ import dev.tilenote.app.ui.theme.TileNoteTheme
 import dev.tilenote.app.ui.workspace.ToolDock
 import dev.tilenote.app.ui.workspace.WorkspaceGrid
 import dev.tilenote.core.document.layout.TileMode
+import dev.tilenote.core.document.model.CanvasZoom
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -86,7 +90,7 @@ fun TileNoteApp(vm: WorkspaceViewModel) {
 
                 BackHandler(enabled = state.section == Section.SETTINGS) { vm.showWorkspace() }
                 BackHandler(enabled = state.section != Section.SETTINGS && state.focus) {
-                    vm.toggleFocus()
+                    vm.toggleFullscreen()
                 }
                 BackHandler(
                     enabled = state.section != Section.SETTINGS && !wide && !state.focus &&
@@ -110,14 +114,16 @@ fun TileNoteApp(vm: WorkspaceViewModel) {
                                         .coerceIn(Metrics.FoldersMinWidth, Metrics.FoldersMaxWidth)
                                 }
                             }
-                            PagesPanel(
-                                state = state,
-                                vm = vm,
-                                modifier = Modifier.width(pagesWidth).fillMaxHeight(),
-                            )
-                            ResizeHandle { delta ->
-                                pagesWidth = (pagesWidth + delta)
-                                    .coerceIn(Metrics.PagesMinWidth, Metrics.PagesMaxWidth)
+                            if (state.pagesVisible) {
+                                PagesPanel(
+                                    state = state,
+                                    vm = vm,
+                                    modifier = Modifier.width(pagesWidth).fillMaxHeight(),
+                                )
+                                ResizeHandle { delta ->
+                                    pagesWidth = (pagesWidth + delta)
+                                        .coerceIn(Metrics.PagesMinWidth, Metrics.PagesMaxWidth)
+                                }
                             }
                         }
                         WorkspaceColumn(state, vm, Modifier.weight(1f).fillMaxHeight(), compact = false)
@@ -148,9 +154,74 @@ private fun WorkspaceColumn(
 ) {
     Column(modifier) {
         WorkspaceTopBar(state, vm, compact)
+        WorkspaceTabs(state, vm)
         WorkspaceGrid(state = state, vm = vm, modifier = Modifier.weight(1f))
         MessageBar(state, vm)
         ToolDock(state = state, vm = vm)
+    }
+}
+
+@Composable
+private fun WorkspaceTabs(state: UiState, vm: WorkspaceViewModel) {
+    if (state.panels.size < 2) return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(Ink.Base)
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        state.panels.forEach { panel ->
+            val page = state.pageOf(panel)
+            val selected = state.focusedPanel?.id == panel.id
+            Row(
+                Modifier
+                    .padding(start = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (selected) Ink.VioletWash else Ink.Raised)
+                    .clickable(role = Role.Tab) { vm.focusPanel(panel.id) }
+                    .semantics {
+                        contentDescription = "Switch to ${page?.title ?: "page"}"
+                    }
+                    .padding(start = 9.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = page?.title ?: "Page",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) Ink.Text else Ink.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 142.dp),
+                )
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable(role = Role.Button) { vm.closePanel(panel.id) }
+                        .semantics { contentDescription = "Close ${page?.title ?: "page"}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlyphIcon(Glyph.CLOSE, Ink.Faint, Modifier.size(12.dp))
+                }
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        if (state.panels.size < 4) {
+            Box(
+                Modifier
+                    .padding(end = 6.dp)
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .clickable(role = Role.Button) { vm.splitCurrentPanel() }
+                    .semantics { contentDescription = "Open another page in a new panel" },
+                contentAlignment = Alignment.Center,
+            ) {
+                GlyphIcon(Glyph.PLUS, Ink.Muted, Modifier.size(13.dp))
+            }
+        }
     }
 }
 
@@ -229,13 +300,13 @@ private fun WorkspaceTopBar(state: UiState, vm: WorkspaceViewModel, compact: Boo
                     description = "Zoom out",
                     onClick = { vm.zoomBy(-0.1f) },
                     size = 36.dp,
-                    enabled = state.focusedPanel != null && state.zoom > 0.6f,
+                    enabled = state.focusedPanel != null && state.zoom > CanvasZoom.MIN,
                 )
             }
             Slider(
-                value = state.zoom,
-                onValueChange = vm::setZoom,
-                valueRange = 0.6f..3f,
+                value = CanvasZoom.toSlider(state.zoom),
+                onValueChange = { vm.setZoom(CanvasZoom.fromSlider(it)) },
+                valueRange = 0f..1f,
                 enabled = state.focusedPanel != null,
                 modifier = Modifier
                     .width(if (roomy) 116.dp else 88.dp)
@@ -259,7 +330,7 @@ private fun WorkspaceTopBar(state: UiState, vm: WorkspaceViewModel, compact: Boo
                     description = "Zoom in",
                     onClick = { vm.zoomBy(0.1f) },
                     size = 36.dp,
-                    enabled = state.focusedPanel != null && state.zoom < 3f,
+                    enabled = state.focusedPanel != null && state.zoom < CanvasZoom.MAX,
                 )
             }
             GlyphButton(
@@ -271,10 +342,11 @@ private fun WorkspaceTopBar(state: UiState, vm: WorkspaceViewModel, compact: Boo
             )
             GlyphButton(
                 glyph = Glyph.FOCUS,
-                description = if (state.focus) "Leave focus mode" else "Focus mode",
-                onClick = vm::toggleFocus,
+                description = if (state.focus) "Leave full screen" else "Write in full screen",
+                onClick = vm::toggleFullscreen,
                 selected = state.focus,
                 size = 36.dp,
+                enabled = state.focusedPanel != null,
             )
         }
     }
@@ -392,7 +464,7 @@ private fun AppRail(state: UiState, vm: WorkspaceViewModel, showFolders: Boolean
             glyph = Glyph.LIBRARY,
             label = "Notes",
             selected = state.section == Section.WORKSPACE && !state.focus,
-            onClick = { vm.showWorkspace(); if (state.focus) vm.toggleFocus() },
+            onClick = { vm.showWorkspace(); if (state.focus) vm.toggleFullscreen() },
         )
         if (showFolders) {
             RailItem(
@@ -400,6 +472,12 @@ private fun AppRail(state: UiState, vm: WorkspaceViewModel, showFolders: Boolean
                 label = "Folders",
                 selected = state.foldersVisible,
                 onClick = vm::toggleFolders,
+            )
+            RailItem(
+                glyph = Glyph.PAGE,
+                label = "Pages",
+                selected = state.pagesVisible,
+                onClick = vm::togglePages,
             )
         }
         RailItem(
@@ -413,7 +491,7 @@ private fun AppRail(state: UiState, vm: WorkspaceViewModel, showFolders: Boolean
             glyph = Glyph.FOCUS,
             label = "Focus",
             selected = state.focus,
-            onClick = vm::toggleFocus,
+            onClick = vm::toggleFullscreen,
         )
         Spacer(Modifier.height(10.dp))
         Text(

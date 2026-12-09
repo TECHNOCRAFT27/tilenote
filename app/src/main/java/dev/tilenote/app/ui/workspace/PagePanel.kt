@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +55,7 @@ import dev.tilenote.app.ui.PagePanelState
 import dev.tilenote.app.ui.UiState
 import dev.tilenote.app.ui.WorkspaceViewModel
 import dev.tilenote.app.ui.components.GlyphButton
+import dev.tilenote.app.ui.media.formatDuration
 import dev.tilenote.app.ui.media.loadImageBitmap
 import dev.tilenote.app.ui.theme.Glyph
 import dev.tilenote.app.ui.theme.GlyphIcon
@@ -237,6 +240,7 @@ private fun PageElements(
     vm: WorkspaceViewModel,
     modifier: Modifier = Modifier,
 ) {
+    var pendingDelete by remember { mutableStateOf<Element?>(null) }
     Box(modifier) {
         page.elements.forEach { element ->
             Box(
@@ -251,10 +255,50 @@ private fun PageElements(
                 }
                 RemoveBadge(
                     description = "Remove ${element.kind}",
-                    onClick = { vm.removeElement(element.id) },
+                    onClick = {
+                        if (element.kind == ElementKind.AUDIO) {
+                            pendingDelete = element
+                        } else {
+                            vm.removeElement(element.id)
+                        }
+                    },
                 )
             }
         }
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete this recording?") },
+            text = {
+                Text(
+                    "The voice note is removed from this page and its local audio file " +
+                        "is deleted. This cannot be undone.",
+                    color = Ink.Muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        vm.removeElement(target.id)
+                        java.io.File(target.target).delete()
+                    },
+                ) {
+                    Text("Delete", color = Ink.Danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = Ink.Muted)
+                }
+            },
+            containerColor = Ink.Panel,
+            titleContentColor = Ink.Text,
+            textContentColor = Ink.Muted,
+        )
     }
 }
 
@@ -373,7 +417,17 @@ private fun AudioElement(element: Element, vm: WorkspaceViewModel) {
         }
         Spacer(Modifier.width(5.dp))
         Text(
-            text = if (failed) "Audio unavailable" else element.label.ifBlank { "Audio note" },
+            text = if (failed) {
+                "Audio unavailable"
+            } else {
+                buildString {
+                    append(element.label.ifBlank { "Audio note" })
+                    if (element.durationMs > 0L) {
+                        append(" · ")
+                        append(formatDuration(element.durationMs))
+                    }
+                }
+            },
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF26304A),
             maxLines = 1,

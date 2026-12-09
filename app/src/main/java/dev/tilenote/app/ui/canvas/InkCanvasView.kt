@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import dev.tilenote.app.render.PageRenderer
 import dev.tilenote.core.document.edit.eraseHits
+import dev.tilenote.core.document.model.CanvasZoom
 import dev.tilenote.core.document.model.PAGE_HEIGHT
 import dev.tilenote.core.document.model.PAGE_WIDTH
 import dev.tilenote.core.document.model.PaperStyle
@@ -84,7 +85,7 @@ class InkCanvasView @JvmOverloads constructor(
 
     var zoomFactor: Float = 1f
         set(value) {
-            val clamped = value.coerceIn(MIN_ZOOM, MAX_ZOOM)
+            val clamped = CanvasZoom.clamp(value)
             if (field != clamped) {
                 field = clamped
                 updateTransform(width, height)
@@ -117,11 +118,6 @@ class InkCanvasView @JvmOverloads constructor(
     private var lastCentroidY = 0f
     private var lastSpan = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-
-    private companion object {
-        const val MIN_ZOOM = 0.6f
-        const val MAX_ZOOM = 3.0f
-    }
 
     init {
         contentDescription = "Drawing page. Draw with one finger or a stylus."
@@ -372,7 +368,7 @@ class InkCanvasView @JvmOverloads constructor(
         val cy = centroidY(event)
         val newSpan = span(event)
         if (lastSpan > touchSlop && newSpan > touchSlop) {
-            val nextZoom = (zoomFactor * (newSpan / lastSpan)).coerceIn(MIN_ZOOM, MAX_ZOOM)
+            val nextZoom = CanvasZoom.clamp(zoomFactor * (newSpan / lastSpan))
             if (abs(nextZoom - zoomFactor) > 0.0005f) {
                 val oldScale = baseScale * zoomFactor
                 val newScale = baseScale * nextZoom

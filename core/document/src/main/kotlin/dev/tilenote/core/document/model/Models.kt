@@ -41,6 +41,8 @@ data class Element(
     val height: Float,
     val label: String = "",
     val target: String = "",
+    /** Recorded voice-note length; 0 means unknown (imported audio or non-audio). */
+    val durationMs: Long = 0L,
 )
 
 object ElementKind {
@@ -73,11 +75,39 @@ data class Notebook(
     val updatedAt: Long = 0L,
 )
 
+/** Canvas zoom bounds shared by the viewport, the top-bar slider and the tests. */
+object CanvasZoom {
+    const val MIN = 0.1f
+    const val MAX = 6f
+
+    fun clamp(value: Float): Float = value.coerceIn(MIN, MAX)
+
+    /** Log scale so 100% sits mid-track instead of hugging the left edge. */
+    fun toSlider(zoom: Float): Float =
+        (kotlin.math.ln(clamp(zoom) / MIN) / kotlin.math.ln(MAX / MIN)).coerceIn(0f, 1f)
+
+    fun fromSlider(fraction: Float): Float {
+        val t = fraction.coerceIn(0f, 1f).toDouble()
+        return clamp((MIN * Math.pow((MAX / MIN).toDouble(), t)).toFloat())
+    }
+}
+
+/**
+ * Session preferences worth remembering between launches. Additive with defaults so an
+ * older library file keeps working unchanged.
+ */
+@Serializable
+data class UiPrefs(
+    val foldersVisible: Boolean = true,
+    val pagesVisible: Boolean = true,
+)
+
 @Serializable
 data class AppSettings(
     val paperStyle: String = PaperStyle.DOTS,
     /** Custom ink colours the user chose to keep, oldest first. */
     val savedColors: List<Int> = emptyList(),
+    val ui: UiPrefs = UiPrefs(),
 )
 
 @Serializable

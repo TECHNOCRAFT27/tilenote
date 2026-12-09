@@ -24,6 +24,7 @@ enum class Glyph {
     UNDO, REDO, PLUS, MINUS, CHECK, CHEVRON_DOWN, MORE, CLOSE, BACK, PLAY, PAUSE,
     SPLIT, MAXIMISE, FOCUS, LAYOUT_MAIN, LAYOUT_GRID,
     IMAGE, LINK, AUDIO, EXPORT, TRASH,
+    MIC,
     NOTEBOOK, PAGE, FOLDER, SEARCH, LIBRARY, SETTINGS,
     ZOOM_IN, ZOOM_OUT, RESET,
 }
@@ -122,6 +123,26 @@ fun GlyphIcon(
                     }, tint, style = stroke)
                     drawCircle(tint, 3f, Offset(6.5f, 18f), style = stroke)
                     drawCircle(tint, 3f, Offset(15f, 15.5f), style = stroke)
+                }
+                Glyph.MIC -> {
+                    drawRoundRect(
+                        tint,
+                        topLeft = Offset(8.5f, 2.5f),
+                        size = Size(7f, 11f),
+                        cornerRadius = CornerRadius(3.5f),
+                        style = stroke,
+                    )
+                    drawArc(
+                        color = tint,
+                        startAngle = 0f,
+                        sweepAngle = 180f,
+                        useCenter = false,
+                        topLeft = Offset(5.5f, 7.5f),
+                        size = Size(13f, 11f),
+                        style = stroke,
+                    )
+                    drawLine(tint, Offset(12f, 18.5f), Offset(12f, 21f), stroke.width, StrokeCap.Round)
+                    drawLine(tint, Offset(8.5f, 21f), Offset(15.5f, 21f), stroke.width, StrokeCap.Round)
                 }
                 Glyph.EXPORT -> {
                     drawPath(Path().apply {

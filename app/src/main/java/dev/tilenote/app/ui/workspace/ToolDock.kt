@@ -1,6 +1,10 @@
 package dev.tilenote.app.ui.workspace
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.media.MediaPlayer
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,25 +36,32 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import dev.tilenote.app.export.ExportFormat
 import dev.tilenote.app.export.PageExporter
+import dev.tilenote.app.recording.VoiceNoteRecorder
 import dev.tilenote.app.ui.InkArgb
 import dev.tilenote.app.ui.StrokeRange
 import dev.tilenote.app.ui.UiState
 import dev.tilenote.app.ui.WorkspaceViewModel
 import dev.tilenote.app.ui.components.GlyphButton
+import dev.tilenote.app.ui.media.formatDuration
 import dev.tilenote.app.ui.theme.Glyph
 import dev.tilenote.app.ui.theme.GlyphIcon
 import dev.tilenote.app.ui.theme.Ink
@@ -58,8 +69,10 @@ import dev.tilenote.app.ui.theme.Metrics
 import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.ToolKind
 import dev.tilenote.core.document.model.ToolSizes
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * The writing toolbar: tools, three sizes, the palette for the active tool, undo/redo,
@@ -88,6 +101,21 @@ fun ToolDock(
     var linkDialog by remember { mutableStateOf(false) }
     var colorPicker by remember { mutableStateOf(false) }
     var exportMenu by remember { mutableStateOf(false) }
+    var recordDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            recordDialog = true
+        } else {
+            Toast.makeText(
+                context,
+                "Microphone permission is needed to record a voice note.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
     val scroll = rememberScrollState()
     val palette = InkArgb.paletteFor(if (state.tool == ToolKind.ERASER) ToolKind.PEN else state.tool)
     val savedColors = state.library.settings.savedColors
@@ -212,6 +240,23 @@ fun ToolDock(
                     enabled = state.page != null,
                     size = 42.dp,
                 )
+                GlyphButton(
+                    glyph = Glyph.MIC,
+                    description = "Record voice note",
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            recordDialog = true
+                        } else {
+                            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    enabled = state.page != null,
+                    size = 42.dp,
+                )
 
                 DockDivider()
 
@@ -272,6 +317,16 @@ fun ToolDock(
                 colorPicker = false
             },
             onRemoveSaved = vm::removeSavedColor,
+        )
+    }
+
+    if (recordDialog) {
+        VoiceRecordDialog(
+            onDismiss = { recordDialog = false },
+            onSave = { file, duration ->
+                vm.attachRecording(file, duration)
+                recordDialog = false
+            },
         )
     }
 }
@@ -443,6 +498,243 @@ private fun CustomColorDot(argb: Int, onClick: () -> Unit) {
         ) {
             GlyphIcon(Glyph.PLUS, Ink.Text, Modifier.size(8.dp))
         }
+    }
+}
+
+@Composable
+private fun VoiceRecordDialog(
+    onDismiss: () -> Unit,
+    onSave: (File, Long) -> Unit,
+) {
+    val context = LocalContext.current
+    val recorder = remember { VoiceNoteRecorder(context) }
+    var recording by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var finished by remember { mutableStateOf<Pair<File, Long>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun releasePlayer() {
+        player?.release()
+        player = null
+        playing = false
+    }
+
+    fun dismiss() {
+        if (recording) recorder.cancel()
+        releasePlayer()
+        finished?.first?.delete()
+        finished = null
+        onDismiss()
+    }
+
+    fun start() {
+        runCatching { recorder.start() }
+            .onSuccess {
+                elapsed = 0L
+                error = null
+                recording = true
+            }
+            .onFailure {
+                error = "Could not start recording: ${it.message ?: it::class.simpleName}"
+            }
+    }
+
+    fun stop() {
+        val result = runCatching { recorder.stop() }
+        recording = false
+        result.onSuccess { pair ->
+            if (pair == null) {
+                elapsed = 0L
+                error = "That recording was too short. Hold a little longer and try again."
+            } else {
+                finished = pair
+                elapsed = pair.second
+            }
+        }.onFailure {
+            elapsed = 0L
+            error = "Recording failed: ${it.message ?: it::class.simpleName}"
+        }
+    }
+
+    fun togglePlay() {
+        val file = finished?.first ?: return
+        runCatching {
+            val current = player
+            if (current == null) {
+                val created = MediaPlayer()
+                created.setDataSource(file.absolutePath)
+                created.setOnCompletionListener {
+                    it.seekTo(0)
+                    playing = false
+                }
+                created.prepare()
+                player = created
+                created.start()
+                playing = true
+            } else if (playing) {
+                current.pause()
+                playing = false
+            } else {
+                current.start()
+                playing = true
+            }
+        }.onFailure {
+            releasePlayer()
+            error = "Could not play this recording."
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (recording) recorder.cancel()
+            player?.release()
+        }
+    }
+
+    LaunchedEffect(recording) {
+        while (recording) {
+            elapsed = recorder.elapsedMs
+            delay(200)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { dismiss() },
+        title = {
+            Text(
+                text = when {
+                    finished != null -> "Voice note ready"
+                    recording -> "Recording"
+                    else -> "Record a voice note"
+                },
+                color = Ink.Text,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (finished == null) {
+                    Text(
+                        text = "The microphone records into this page's private media " +
+                            "storage. Nothing is uploaded.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink.Muted,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (recording) {
+                            Box(
+                                Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Ink.Danger),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = if (recording) {
+                                "Recording · ${formatDuration(elapsed)}"
+                            } else {
+                                "Ready"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (recording) Ink.Danger else Ink.Text,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Recorded ${formatDuration(finished!!.second)}. Save the clip to " +
+                            "this page, or discard it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink.Muted,
+                    )
+                    Text(
+                        text = formatDuration(finished!!.second),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Ink.Text,
+                    )
+                }
+                if (error != null) {
+                    Text(
+                        text = error!!,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Ink.Danger,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                finished != null -> TextButton(
+                    onClick = {
+                        val pair = finished ?: return@TextButton
+                        releasePlayer()
+                        onSave(pair.first, pair.second)
+                    },
+                ) {
+                    Text("Save to page", color = Ink.Violet)
+                }
+                recording -> TextButton(onClick = { stop() }) {
+                    Text("Stop", color = Ink.Text)
+                }
+                else -> TextButton(onClick = { start() }) {
+                    Text("Record", color = Ink.Violet)
+                }
+            }
+        },
+        dismissButton = {
+            when {
+                finished != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { togglePlay() }) {
+                        Text(if (playing) "Pause" else "Play", color = Ink.Muted)
+                    }
+                    TextButton(onClick = { confirmDiscard = true }) {
+                        Text("Discard", color = Ink.Danger)
+                    }
+                }
+                recording -> TextButton(onClick = { dismiss() }) {
+                    Text("Cancel", color = Ink.Muted)
+                }
+                else -> TextButton(onClick = { dismiss() }) {
+                    Text("Close", color = Ink.Muted)
+                }
+            }
+        },
+        containerColor = Ink.Panel,
+        titleContentColor = Ink.Text,
+        textContentColor = Ink.Muted,
+    )
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard this recording?") },
+            text = {
+                Text(
+                    "The local audio file is deleted. This cannot be undone.",
+                    color = Ink.Muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscard = false
+                        dismiss()
+                    },
+                ) {
+                    Text("Discard", color = Ink.Danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text("Keep", color = Ink.Muted)
+                }
+            },
+            containerColor = Ink.Panel,
+            titleContentColor = Ink.Text,
+            textContentColor = Ink.Muted,
+        )
     }
 }
 

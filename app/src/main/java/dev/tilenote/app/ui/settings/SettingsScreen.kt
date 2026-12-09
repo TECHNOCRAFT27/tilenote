@@ -166,7 +166,8 @@ fun SettingsScreen(state: UiState, vm: WorkspaceViewModel) {
                         AboutRow("Panels", "Up to four pages side by side")
                         AboutRow("Layout", "Auto · Main · Grid, resizable splits")
                         AboutRow("Undo", "Per panel")
-                        AboutRow("Zoom", "60% – 220%, page centred")
+                        AboutRow("Zoom", "10% – 600%, page centred")
+                        AboutRow("Sidebars", "Folders and pages, remembered")
                     }
                 }
                 item {
