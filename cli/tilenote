@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""TileNote development CLI.
+
+Python 3 standard library only. It never invokes sudo and never silently installs
+host packages; Android builds happen inside the pinned Docker image.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+IMAGE = "tilenote-android:36"
+DOCKERFILE = ROOT / "docker" / "Dockerfile.android"
+APK = ROOT / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+APPLICATION_ID = "dev.tilenote.app"
+ACTIVITY = f"{APPLICATION_ID}/.MainActivity"
+
+
+def say(message: str, *, file=None) -> None:
+    print(message, file=file or sys.stdout, flush=True)
+
+
+def run(command: list[str], *, check: bool = False, capture: bool = False, timeout: int | None = None):
+    say("+ " + " ".join(shlex.quote(part) for part in command), file=sys.stderr)
+    return subprocess.run(
+        command,
+        check=check,
+        text=True,
+        capture_output=capture,
+        timeout=timeout,
+    )
+
+
+def docker_available() -> bool:
+    if not shutil.which("docker"):
+        return False
+    return run(["docker", "version"], capture=True).returncode == 0
+
+
+def image_exists() -> bool:
+    result = run(["docker", "image", "inspect", IMAGE], capture=True)
+    return result.returncode == 0
+
+
+def setup_image() -> int:
+    if not docker_available():
+        say("Docker is not available. Install Docker first; this CLI will not use sudo.")
+        return 1
+    command = [
+        "docker",
+        "build",
+        "--tag",
+        IMAGE,
+        "--build-arg",
+        f"UID={os.getuid()}",
+        "--build-arg",
+        f"GID={os.getgid()}",
+        "--file",
+        str(DOCKERFILE),
+        str(ROOT),
+    ]
+    return run(command).returncode
+
+
+def docker_run(args: list[str], *, usb: bool = False) -> int:
+    if not image_exists():
+        say(f"Docker image {IMAGE} is missing. Run: ./cli/tilenote setup")
+        return 1
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "--env",
+        "HOME=/tmp",
+        "--volume",
+        f"{ROOT}:/work",
+        "--volume",
+        "tilenote-gradle:/home/gradle",
+        "--workdir",
+        "/work",
+    ]
+    if usb:
+        command += [
+            "--privileged",
+            "--volume",
+            "/dev/bus/usb:/dev/bus/usb",
+        ]
+    command += [IMAGE]
+    command += args
+    return run(command).returncode
+
+
+def stop_stale_containers() -> None:
+    """A killed `docker run` can leave Gradle holding the shared cache lock."""
+    if not docker_available():
+        return
+    result = run(
+        ["docker", "ps", "--quiet", "--filter", f"ancestor={IMAGE}"],
+        capture=True,
+    )
+    for container in result.stdout.split():
+        say(f"stopping stale build container {container[:12]}")
+        run(["docker", "stop", "--time", "10", container], capture=True)
+
+
+def ensure_wrapper() -> int:
+    if (ROOT / "gradlew").exists():
+        return 0
+    say("Gradle wrapper missing; generating it once inside the build image.")
+    stop_stale_containers()
+    return docker_run(["tilenote-gradle", "--system", "wrapper", "--gradle-version", "8.14.8"])
+
+
+def gradle(*tasks: str) -> int:
+    code = ensure_wrapper()
+    if code != 0:
+        return code
+    stop_stale_containers()
+    return docker_run(["tilenote-gradle", "--no-daemon", "--console=plain", *tasks])
+
+
+def host_adb() -> str | None:
+    return shutil.which("adb")
+
+
+def device_serials() -> list[str]:
+    adb = host_adb()
+    if adb:
+        result = run([adb, "devices"], capture=True, timeout=15)
+        lines = result.stdout.splitlines()[1:] if result.returncode == 0 else []
+        return [line.split("\t")[0] for line in lines if "\tdevice" in line]
+    if not image_exists():
+        return []
+    result = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--privileged",
+            "--volume",
+            "/dev/bus/usb:/dev/bus/usb",
+            IMAGE,
+            "adb",
+            "devices",
+        ],
+        capture=True,
+        timeout=20,
+    )
+    if result.returncode != 0:
+        return []
+    lines = result.stdout.splitlines()[1:]
+    return [line.split("\t")[0] for line in lines if "\tdevice" in line]
+
+
+def adb_command(args: list[str]) -> int:
+    adb = host_adb()
+    if adb:
+        return run([adb, *args]).returncode
+    if not image_exists():
+        say(f"Neither host adb nor the {IMAGE} image is available. Run setup first.")
+        return 1
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--privileged",
+        "--volume",
+        "/dev/bus/usb:/dev/bus/usb",
+        "--volume",
+        f"{ROOT}:/work",
+        "--workdir",
+        "/work",
+        IMAGE,
+        "adb",
+        *args,
+    ]
+    return run(command).returncode
+
+
+def command_setup(_: argparse.Namespace) -> int:
+    code = setup_image()
+    if code == 0:
+        say(f"Built {IMAGE}.")
+    return code
+
+
+def command_doctor(_: argparse.Namespace) -> int:
+    problems = 0
+    if docker_available():
+        version = run(["docker", "version", "--format", "{{.Server.Version}}"], capture=True)
+        say(f"docker          ok ({version.stdout.strip()})")
+    else:
+        say("docker          MISSING")
+        problems += 1
+
+    if image_exists():
+        say(f"build image     {IMAGE}")
+        info = run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--user",
+                f"{os.getuid()}:{os.getgid()}",
+                "--env",
+                "HOME=/tmp",
+                IMAGE,
+                "bash",
+                "-lc",
+                "java -version 2>&1 | head -n1; "
+                "sdkmanager --version | head -n1; "
+                "gradle --version | sed -n 's/^Gradle //p' | head -n1",
+            ],
+            capture=True,
+            timeout=120,
+        )
+        for line in info.stdout.strip().splitlines():
+            say(f"  {line}")
+    else:
+        say(f"build image     MISSING ({IMAGE}); run setup")
+        problems += 1
+
+    say(f"wrapper         {'ok' if (ROOT / 'gradlew').exists() else 'missing (generated on first build)'}")
+    say(f"apk             {'present' if APK.exists() else 'not built'}")
+
+    adb = host_adb()
+    say(f"adb             {adb if adb else 'not on host; container USB fallback used'}")
+
+    try:
+        serials = device_serials()
+    except subprocess.TimeoutExpired:
+        serials = []
+    if serials:
+        say(f"devices         {', '.join(serials)}")
+    else:
+        say("devices         none detected")
+        say("                enable Developer options → USB debugging, then replug the tablet.")
+        say("                Xiaomi also requires 'Install via USB' to be enabled.")
+
+    if problems:
+        say("doctor: blockers above must be fixed before build/install.")
+    return 0 if problems == 0 else 1
+
+
+def command_build(_: argparse.Namespace) -> int:
+    code = gradle(":app:assembleDebug")
+    if code == 0:
+        say(f"APK: {APK}")
+    return code
+
+
+def command_test(_: argparse.Namespace) -> int:
+    return gradle(":core:document:test")
+
+
+def command_lint(_: argparse.Namespace) -> int:
+    return gradle(":app:lintDebug")
+
+
+def command_install(_: argparse.Namespace) -> int:
+    if not APK.exists():
+        say("No debug APK yet. Run: ./cli/tilenote build")
+        return 1
+    return adb_command(["install", "-r", str(APK) if host_adb() else "/work/" + str(APK.relative_to(ROOT))])
+
+
+def command_run(_: argparse.Namespace) -> int:
+    code = command_install(argparse.Namespace())
+    if code != 0:
+        return code
+    return adb_command(["shell", "am", "start", "-W", "-n", ACTIVITY])
+
+
+def command_clean(_: argparse.Namespace) -> int:
+    removed = 0
+    for path in [
+        ROOT / "build",
+        ROOT / "app" / "build",
+        ROOT / "core" / "document" / "build",
+        ROOT / ".kotlin",
+    ]:
+        if path.exists():
+            shutil.rmtree(path)
+            removed += 1
+            say(f"removed {path.relative_to(ROOT)}")
+    if removed == 0:
+        say("nothing to clean")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="tilenote",
+        description="Build, test, and install the TileNote Android prototype.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("setup", help="build the pinned Docker Android image").set_defaults(
+        func=command_setup
+    )
+    subparsers.add_parser("doctor", help="check docker, SDK image, wrapper and device").set_defaults(
+        func=command_doctor
+    )
+    subparsers.add_parser("build", help="assemble the debug APK").set_defaults(func=command_build)
+    subparsers.add_parser("test", help="run core JVM unit tests").set_defaults(func=command_test)
+    subparsers.add_parser("lint", help="run Android lint for the app").set_defaults(func=command_lint)
+    subparsers.add_parser("install", help="install the debug APK on a connected tablet").set_defaults(
+        func=command_install
+    )
+    subparsers.add_parser("run", help="install and launch on a connected tablet").set_defaults(
+        func=command_run
+    )
+    subparsers.add_parser("clean", help="remove local build outputs").set_defaults(func=command_clean)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

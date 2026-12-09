@@ -1,0 +1,255 @@
+package dev.tilenote.core.document
+
+import dev.tilenote.core.document.codec.LibraryCodec
+import dev.tilenote.core.document.edit.UndoRedo
+import dev.tilenote.core.document.edit.eraseHits
+import dev.tilenote.core.document.layout.TileLayout
+import dev.tilenote.core.document.layout.TileMode
+import dev.tilenote.core.document.model.AppSettings
+import dev.tilenote.core.document.model.Element
+import dev.tilenote.core.document.model.ElementKind
+import dev.tilenote.core.document.model.LIBRARY_SCHEMA
+import dev.tilenote.core.document.model.Library
+import dev.tilenote.core.document.model.Notebook
+import dev.tilenote.core.document.model.Page
+import dev.tilenote.core.document.model.PaperStyle
+import dev.tilenote.core.document.model.Pt
+import dev.tilenote.core.document.model.Stroke
+import dev.tilenote.core.document.model.ToolId
+import dev.tilenote.core.document.store.LibraryStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.abs
+
+class CoreTest {
+    private fun tempDir(): File =
+        File.createTempFile("tilenote-test", "").let { file ->
+            file.delete()
+            file.mkdirs()
+            file
+        }
+
+    private fun sample(): Library {
+        val page = Page(
+            id = "p1",
+            title = "Organelles",
+            strokes = listOf(
+                Stroke("s1", ToolId.PEN, 0, 4f, listOf(Pt(10f, 10f), Pt(90f, 90f))),
+                Stroke("s2", ToolId.PENCIL, 0, 2f, listOf(Pt(20f, 20f), Pt(80f, 80f))),
+                Stroke("s3", ToolId.MARKER, 0, 8f, listOf(Pt(30f, 30f), Pt(70f, 70f))),
+            ),
+            elements = listOf(
+                Element("e1", ElementKind.LINK, 100f, 100f, 400f, 80f, "Docs", "https://example.com"),
+                Element("e2", ElementKind.IMAGE, 100f, 500f, 500f, 300f, "", "img.png"),
+                Element("e3", ElementKind.AUDIO, 100f, 900f, 320f, 72f, "Lecture 3", "a.m4a"),
+            ),
+        )
+        val notebook = Notebook("n1", "Cell Biology", "Biology", listOf(page))
+        return Library(notebooks = listOf(notebook), lastNotebookId = "n1", lastPageId = "p1")
+    }
+
+    @Test
+    fun `codec round trips strokes and elements exactly`() {
+        val library = sample()
+        val decoded = LibraryCodec.decode(LibraryCodec.encode(library))
+        assertEquals(library, decoded)
+        assertEquals(3, decoded.notebooks.first().pages.first().strokes.size)
+        assertEquals(3, decoded.notebooks.first().pages.first().elements.size)
+    }
+
+    @Test
+    fun `codec refuses a newer schema`() {
+        val newer = LibraryCodec.encode(libraryWith(schema = 99))
+        val error = runCatching { LibraryCodec.decode(newer) }.exceptionOrNull()
+        assertNotNull(error)
+        assertTrue(error!!.message!!.contains("99"))
+    }
+
+    @Test
+    fun `older file without new fields decodes with defaults`() {
+        val legacy = """
+            {
+              "schemaVersion": 1,
+              "notebooks": [
+                {
+                  "id": "n", "title": "N",
+                  "pages": [ { "id": "p", "title": "P" } ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val library = LibraryCodec.decode(legacy)
+        assertEquals(emptyList<Element>(), library.notebooks.first().pages.first().elements)
+        assertEquals(PaperStyle.DOTS, library.settings.paperStyle)
+        assertEquals(emptyList<Int>(), library.settings.savedColors)
+    }
+
+    @Test
+    fun `codec round trips saved custom colours`() {
+        val colors = listOf(0xFFA08CFF.toInt(), 0xFF2F6F68.toInt())
+        val library = Library(settings = AppSettings(savedColors = colors))
+        val decoded = LibraryCodec.decode(LibraryCodec.encode(library))
+        assertEquals(colors, decoded.settings.savedColors)
+        assertEquals(LIBRARY_SCHEMA, decoded.schemaVersion)
+    }
+
+    @Test
+    fun `paper styles normalize unknown values`() {
+        assertEquals(PaperStyle.DOTS, PaperStyle.normalize(""))
+        assertEquals(PaperStyle.RULED, PaperStyle.normalize("ruled"))
+        assertEquals(PaperStyle.DOTS, PaperStyle.normalize("spiral"))
+    }
+
+    @Test
+    fun `store round trips and recovers from backup`() {
+        val dir = tempDir()
+        val store = LibraryStore(dir)
+        assertNull(store.load())
+
+        val first = sample()
+        store.save(first)
+        assertEquals(first, store.load())
+
+        val second = first.copy(notebooks = first.notebooks.take(1).map {
+            it.copy(pages = it.pages.take(0))
+        })
+        store.save(second)
+        assertEquals(second, store.load())
+
+        File(dir, "library.json").writeText("{ broken")
+        assertEquals(first, store.load())
+        assertEquals(emptyList<File>(), dir.listFiles { it.name.endsWith(".tmp") }!!.toList())
+    }
+
+    @Test
+    fun `empty library persists`() {
+        val dir = tempDir()
+        val store = LibraryStore(dir)
+        val empty = Library(settings = AppSettings(paperStyle = PaperStyle.RULED))
+        store.save(empty)
+        assertEquals(empty, store.load())
+    }
+
+    @Test
+    fun `undo and redo walk snapshots`() {
+        val history = UndoRedo<List<Int>>(limit = 2)
+        assertFalse(history.canUndo)
+
+        var state = listOf(1)
+        history.record(state)
+        state = state + 2
+        history.record(state)
+        state = state + 3
+        history.record(state)
+        state = state + 4
+
+        assertEquals(listOf(1, 2, 3), history.undo(state))
+        assertEquals(listOf(1, 2), history.undo(listOf(1, 2, 3)))
+        assertNull(history.undo(listOf(1, 2)))
+        assertTrue(history.canRedo)
+        assertEquals(listOf(1, 2, 3), history.redo(listOf(1, 2)))
+    }
+
+    @Test
+    fun `eraser hits strokes near their line but not far away`() {
+        val stroke = Stroke(
+            id = "s1",
+            tool = ToolId.PEN,
+            colorArgb = 0,
+            width = 4f,
+            points = listOf(Pt(100f, 100f), Pt(300f, 100f)),
+        )
+        val strokes = listOf(stroke)
+        assertEquals(setOf("s1"), eraseHits(strokes, 200f, 104f, 8f))
+        assertEquals(emptySet<String>(), eraseHits(strokes, 200f, 180f, 8f))
+        assertEquals(setOf("s1"), eraseHits(strokes, 300f, 100f, 2f))
+    }
+
+    // --- workspace tiling -------------------------------------------------------------
+
+    @Test
+    fun `one panel fills the workspace`() {
+        val tiles = TileLayout.solve(1, TileMode.AUTO)
+        assertEquals(1, tiles.size)
+        assertEquals(0f, tiles[0].left)
+        assertEquals(0f, tiles[0].top)
+        assertEquals(1f, tiles[0].right)
+        assertEquals(1f, tiles[0].bottom)
+    }
+
+    @Test
+    fun `two panels split vertically with full height`() {
+        val tiles = TileLayout.solve(2, TileMode.AUTO, splitA = 0.5f)
+        assertEquals(2, tiles.size)
+        assertEquals(0.5f, tiles[0].right, 0.0001f)
+        assertEquals(0.5f, tiles[1].left, 0.0001f)
+        assertEquals(1f, tiles[0].height, 0.0001f)
+        assertEquals(1f, tiles[1].height, 0.0001f)
+    }
+
+    @Test
+    fun `three panels auto uses one main panel and a stack`() {
+        val tiles = TileLayout.solve(3, TileMode.AUTO, splitA = 0.6f, splitB = 0.45f)
+        assertEquals(3, tiles.size)
+        assertEquals(1f, tiles[0].height, 0.0001f)
+        assertEquals(0.6f, tiles[0].right, 0.0001f)
+        assertEquals(0.45f, tiles[1].bottom, 0.0001f)
+        assertEquals(0.45f, tiles[2].top, 0.0001f)
+        assertEquals(1f, tiles[2].bottom, 0.0001f)
+    }
+
+    @Test
+    fun `three panel grid puts two on top and one across the bottom`() {
+        val tiles = TileLayout.solve(3, TileMode.GRID, splitA = 0.5f, splitB = 0.5f)
+        assertEquals(3, tiles.size)
+        assertEquals(1f, tiles[2].width, 0.0001f)
+        assertEquals(0.5f, tiles[2].top, 0.0001f)
+    }
+
+    @Test
+    fun `four panel grid covers the workspace without overlap`() {
+        val tiles = TileLayout.solve(4, TileMode.GRID, splitA = 0.55f, splitB = 0.45f)
+        assertEquals(4, tiles.size)
+        var area = 0f
+        tiles.forEach { area += it.area }
+        assertTrue(abs(area - 1f) < 0.0001f)
+        for (i in tiles.indices) {
+            for (j in i + 1 until tiles.size) {
+                val overlapW = minOf(tiles[i].right, tiles[j].right) - maxOf(tiles[i].left, tiles[j].left)
+                val overlapH = minOf(tiles[i].bottom, tiles[j].bottom) - maxOf(tiles[i].top, tiles[j].top)
+                assertFalse(overlapW > 0f && overlapH > 0f)
+            }
+        }
+    }
+
+    @Test
+    fun `split ratios are clamped and panel count is capped`() {
+        val squeezed = TileLayout.solve(2, TileMode.AUTO, splitA = 0.05f, splitB = 99f)
+        assertEquals(TileLayout.MIN_SPLIT_A, squeezed[0].right, 0.0001f)
+        assertEquals(4, TileLayout.solve(9, TileMode.AUTO).size)
+        assertEquals(0, TileLayout.solve(0, TileMode.AUTO).size)
+    }
+
+    @Test
+    fun `main mode with four panels keeps one large panel`() {
+        val tiles = TileLayout.solve(4, TileMode.MAIN, splitA = 0.6f)
+        assertEquals(4, tiles.size)
+        assertEquals(1f, tiles[0].height, 0.0001f)
+        assertEquals(0.4f, tiles[0].right.let { 1f - it }, 0.0001f)
+        assertEquals(0f, tiles[1].top, 0.0001f)
+        assertEquals(1f, tiles[3].bottom, 0.0001f)
+    }
+
+    private fun libraryWith(schema: Int): Library {
+        val page = Page(id = "p", title = "P")
+        return Library(
+            schemaVersion = schema,
+            notebooks = listOf(Notebook(id = "n", title = "N", pages = listOf(page))),
+        )
+    }
+}

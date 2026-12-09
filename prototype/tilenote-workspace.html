@@ -1,0 +1,719 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway, not production code.
+  QUESTION: what should TileNote's tablet workspace look like?
+  Three structurally different variants of the Master/Focus workspace,
+  switchable via ?variant=A|B|C and the floating bottom-centre bar.
+
+  A — Rail & Spread   : left nav rail + library column + page (master–detail)
+  B — Command Strip   : thin top command strip + hero page + vertical tool dock + shelf
+  C — Desk            : spatial canvas of floating paper cards + bottom dock
+
+  Graphite dark, violet accent, Goodnotes-style paper, touch-sized targets.
+  No persistence, no build step: open this file directly, or `python3 -m http.server`.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>TileNote — workspace prototype</title>
+<style>
+  :root{
+    --bg:#06070b;
+    --surface:#12151b;
+    --surface-2:#171b22;
+    --surface-3:#1d222b;
+    --border:#262c37;
+    --border-soft:#20252e;
+    --text:#e7e9f0;
+    --muted:#8b93a7;
+    --muted-2:#646c80;
+    --violet:#a78bfa;
+    --violet-2:#7c5cff;
+    --violet-dim:rgba(124,92,255,.16);
+    --violet-line:rgba(167,139,250,.38);
+    --paper:#f3eee2;
+    --paper-2:#ece5d5;
+    --paper-ink:#2b3346;
+    --r-sm:10px; --r-md:14px; --r-lg:20px;
+    --ease:cubic-bezier(.2,.7,.2,1);
+    --safe-bottom:74px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; overflow:hidden; background:var(--bg); color:var(--text);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  button{font:inherit; color:inherit; background:none; border:0; cursor:pointer; -webkit-tap-highlight-color:transparent}
+  .icon{width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none}
+  .icon.sm{width:18px;height:18px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+  /* ============ variant shell ============ */
+  .variant{display:none; height:100dvh; width:100vw}
+  .variant.is-active{display:flex}
+  .vA.is-active{display:grid; grid-template-columns:76px 348px 1fr}
+  .vB.is-active{display:flex; flex-direction:column}
+  .vC.is-active{display:block}
+
+  /* ============ shared bits ============ */
+  .rail-btn{
+    position:relative; width:50px; height:50px; border-radius:15px;
+    display:grid; place-items:center; color:var(--muted);
+    transition:background .18s var(--ease), color .18s var(--ease), transform .18s var(--ease);
+  }
+  .rail-btn:hover{color:var(--text); background:#ffffff09}
+  .rail-btn:active{transform:scale(.94)}
+  .rail-btn[aria-current="page"]{color:#fff; background:linear-gradient(180deg,rgba(124,92,255,.28),rgba(124,92,255,.12)); box-shadow:inset 0 0 0 1px var(--violet-line)}
+  .rail-btn[aria-current="page"]::before{
+    content:""; position:absolute; left:-13px; top:14px; bottom:14px; width:3px; border-radius:3px;
+    background:linear-gradient(180deg,var(--violet),var(--violet-2)); box-shadow:0 0 12px var(--violet-2);
+  }
+
+  .logo{
+    width:44px; height:44px; border-radius:13px; display:grid; place-items:center;
+    background:radial-gradient(120% 120% at 30% 20%,#9d86ff,#6a4bff 70%,#4b32c9);
+    color:#fff; font-weight:800; font-size:19px; letter-spacing:-.5px;
+    box-shadow:0 8px 22px -8px #6a4bff, inset 0 0 0 1px #ffffff26;
+  }
+
+  .chip{
+    padding:8px 14px; border-radius:999px; font-size:12.5px; color:var(--muted);
+    border:1px solid var(--border); background:#ffffff04; white-space:nowrap;
+    transition:.16s var(--ease);
+  }
+  .chip:hover{color:var(--text); border-color:#333b49}
+  .chip.on{color:#eae4ff; background:var(--violet-dim); border-color:var(--violet-line)}
+
+  .thumb{
+    width:46px; height:60px; border-radius:7px; flex:none;
+    background:
+      linear-gradient(180deg,#f7f2e7,#e9e2d1);
+    box-shadow:0 6px 14px -8px #000, inset 0 0 0 1px #00000014;
+    position:relative; overflow:hidden;
+  }
+  .thumb::before{
+    content:""; position:absolute; inset:9px 8px;
+    background:repeating-linear-gradient(180deg,transparent 0 6px,#c9c0ac 6px 7px);
+    opacity:.7; border-radius:2px;
+  }
+  .thumb.violet{background:radial-gradient(130% 130% at 20% 0%,#8f7bff,#5a3fe0)}
+
+  /* ============================================================
+     VARIANT A — Rail & Spread
+     ============================================================ */
+  .a-rail{
+    display:flex; flex-direction:column; align-items:center; gap:8px; padding:18px 0 14px;
+    background:linear-gradient(180deg,#0e1117,#0a0d12); border-right:1px solid var(--border);
+  }
+  .a-rail .grow{flex:1}
+  .a-rail .divider{width:30px; height:1px; background:var(--border); margin:6px 0}
+
+  .a-library{
+    display:flex; flex-direction:column; gap:16px; padding:22px 16px 0;
+    background:var(--surface); border-right:1px solid var(--border); min-height:0;
+  }
+  .lib-head{display:flex; align-items:flex-start; justify-content:space-between}
+  .lib-head h1{margin:0; font-size:22px; letter-spacing:-.4px; font-weight:700}
+  .lib-head p{margin:3px 0 0; font-size:12px; color:var(--muted-2)}
+  .iconbtn{
+    width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);
+    transition:.16s var(--ease);
+  }
+  .iconbtn:hover{color:var(--text); background:#ffffff08}
+  .iconbtn.accent{color:#e9e2ff; background:linear-gradient(180deg,#6a4bff,#5334e0); box-shadow:0 10px 22px -10px #6a4bff, inset 0 0 0 1px #ffffff2b}
+  .iconbtn.accent:hover{color:#fff; filter:brightness(1.06)}
+
+  .search{
+    display:flex; align-items:center; gap:10px; padding:0 14px; height:46px;
+    background:#0c0f14; border:1px solid var(--border); border-radius:13px; color:var(--muted);
+  }
+  .search input{
+    flex:1; min-width:0; background:none; border:0; outline:none; color:var(--text);
+    font:inherit; font-size:14px;
+  }
+  .search input::placeholder{color:var(--muted-2)}
+  .search kbd{
+    font:inherit; font-size:11px; color:var(--muted-2); border:1px solid var(--border);
+    border-radius:6px; padding:2px 6px;
+  }
+  .chips{display:flex; gap:8px; overflow:auto; padding-bottom:2px; scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+
+  .nb-list{display:flex; flex-direction:column; gap:4px; overflow:auto; padding-bottom:20px; scrollbar-width:thin; scrollbar-color:#2a3040 transparent}
+  .nb-list::-webkit-scrollbar{width:8px}
+  .nb-list::-webkit-scrollbar-thumb{background:#2a3040; border-radius:8px}
+  .sec-label{font-size:11px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted-2); margin:8px 6px 2px}
+
+  .nb{
+    display:flex; align-items:center; gap:13px; padding:10px; border-radius:14px;
+    text-align:left; width:100%; transition:.16s var(--ease); border:1px solid transparent;
+  }
+  .nb:hover{background:#ffffff06}
+  .nb.on{background:linear-gradient(90deg,rgba(124,92,255,.18),rgba(124,92,255,.04)); border-color:rgba(167,139,250,.22)}
+  .nb .meta{min-width:0; flex:1}
+  .nb .meta b{display:block; font-size:14px; font-weight:600; letter-spacing:-.1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .nb .meta span{font-size:12px; color:var(--muted-2)}
+  .nb .dot{width:8px;height:8px;border-radius:50%;background:var(--violet);box-shadow:0 0 10px var(--violet-2); flex:none}
+
+  .a-stage{position:relative; display:flex; flex-direction:column; min-width:0;
+    background:radial-gradient(120% 90% at 55% -10%,#161b25,#0a0c11 68%);}
+  .a-toolbar{
+    height:64px; display:flex; align-items:center; gap:12px; padding:0 20px;
+    border-bottom:1px solid var(--border-soft); background:rgba(9,11,15,.55); backdrop-filter:blur(10px);
+  }
+  .crumbs{display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--muted); min-width:0}
+  .crumbs b{color:var(--text); font-weight:600; white-space:nowrap}
+  .crumbs .sep{color:var(--muted-2)}
+  .crumbs .tag{font-size:11px; padding:3px 9px; border-radius:999px; background:var(--violet-dim); color:#d7cbff; border:1px solid var(--violet-line)}
+  .a-toolbar .right{margin-left:auto; display:flex; align-items:center; gap:4px}
+
+  .a-pagearea{flex:1; min-height:0; display:grid; place-items:center; padding:22px 22px 132px}
+  .paper{
+    position:relative; height:100%; aspect-ratio:1/1.414; max-width:100%;
+    border-radius:9px; overflow:hidden; background:
+      radial-gradient(130% 130% at 26% 0%,#fffdf7,var(--paper) 55%,var(--paper-2) 100%);
+    box-shadow:0 40px 90px -36px #000, 0 2px 0 #ffffff05, inset 0 0 0 1px #0000000f;
+  }
+  .paper .rules{position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(180deg,transparent 0 41px,rgba(120,105,75,.16) 41px 42px);
+    mask-image:linear-gradient(180deg,transparent,#000 3%,#000 97%,transparent);
+  }
+  .paper .marginline{position:absolute; top:0; bottom:0; left:9%; width:1.5px; background:rgba(196,90,90,.5)}
+  .paper .ink-slot{position:absolute; inset:0}
+  .paper .ink-slot svg{width:100%; height:100%; display:block}
+  .paper .pgnum{position:absolute; right:14px; bottom:10px; font-size:10px; color:#8b836f; letter-spacing:.08em}
+
+  .a-dock{
+    position:absolute; left:50%; bottom:var(--safe-bottom); transform:translateX(-50%);
+    display:flex; align-items:center; gap:3px; padding:8px;
+    border-radius:19px; background:rgba(15,18,24,.9); border:1px solid var(--border);
+    box-shadow:0 18px 40px -18px #000, inset 0 0 0 1px #ffffff05;
+    backdrop-filter:blur(12px); z-index:4;
+  }
+  .tool{width:44px; height:44px; border-radius:13px; display:grid; place-items:center; color:var(--muted); transition:.15s var(--ease)}
+  .tool:hover{color:var(--text); background:#ffffff0a}
+  .tool.on{color:#fff; background:linear-gradient(180deg,rgba(124,92,255,.34),rgba(124,92,255,.16)); box-shadow:inset 0 0 0 1px var(--violet-line)}
+  .dock-sep{width:1px; height:26px; background:var(--border); margin:0 5px}
+  .swatches{display:flex; gap:6px; padding:0 6px}
+  .swatch{width:21px; height:21px; border-radius:50%; border:2px solid transparent; transition:.15s var(--ease)}
+  .swatch:hover{transform:scale(1.12)}
+  .swatch.on{border-color:#fff; box-shadow:0 0 0 2px rgba(124,92,255,.5)}
+
+  /* ============================================================
+     VARIANT B — Command Strip
+     ============================================================ */
+  .b-strip{
+    height:62px; flex:none; display:flex; align-items:center; gap:16px; padding:0 18px;
+    border-bottom:1px solid var(--border); background:linear-gradient(180deg,#0c0f15,#0a0d12);
+    z-index:6;
+  }
+  .b-brand{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:-.2px}
+  .b-brand .logo{width:34px;height:34px;border-radius:10px;font-size:15px}
+  .b-crumbs{display:flex; align-items:center; gap:9px; font-size:13px; color:var(--muted); min-width:0}
+  .b-crumbs b{color:var(--text); font-weight:600}
+  .seg{display:flex; gap:2px; padding:4px; border-radius:13px; background:#ffffff07; border:1px solid var(--border-soft); margin-left:auto}
+  .seg button{padding:8px 18px; border-radius:9px; font-size:12.5px; font-weight:600; color:var(--muted); transition:.16s var(--ease); display:flex; align-items:center; gap:7px}
+  .seg button.on{color:#ece6ff; background:linear-gradient(180deg,#2b2450,#1e1938); box-shadow:inset 0 0 0 1px var(--violet-line)}
+  .b-actions{display:flex; align-items:center; gap:6px}
+
+  .b-body{position:relative; flex:1; min-height:0; display:flex; padding-bottom:var(--safe-bottom);
+    background:radial-gradient(100% 80% at 50% -10%,#151a24,#080a0f 70%);}
+  .b-tools{
+    position:absolute; left:20px; top:50%; transform:translateY(-50%);
+    display:flex; flex-direction:column; gap:3px; padding:8px; border-radius:18px;
+    background:rgba(15,18,24,.86); border:1px solid var(--border); box-shadow:0 18px 40px -18px #000;
+    backdrop-filter:blur(12px); z-index:5;
+  }
+  .b-pagewrap{flex:1; min-width:0; display:grid; place-items:center; padding:26px 84px 118px 100px; min-height:0}
+  .b-pagewrap .paper{box-shadow:0 50px 110px -44px #000, inset 0 0 0 1px #0000000f}
+  .b-pagewrap .paper .rules{
+    background-image:radial-gradient(rgba(120,105,75,.34) 1.1px, transparent 1.1px);
+    background-size:22px 22px; background-position:0 0; mask-image:none;
+  }
+  .b-shelf{
+    position:absolute; left:0; right:0; bottom:var(--safe-bottom); height:78px; display:flex; align-items:center; gap:12px;
+    padding:0 22px 6px; background:linear-gradient(0deg,rgba(6,8,12,.92),rgba(6,8,12,0));
+    pointer-events:none;
+  }
+  .b-shelf .shelf-item{
+    pointer-events:auto; display:flex; align-items:center; gap:10px; padding:8px 12px 8px 8px;
+    border-radius:13px; background:#10131a; border:1px solid var(--border-soft); color:var(--muted);
+    transition:.16s var(--ease);
+  }
+  .b-shelf .shelf-item:hover{border-color:#333b49; color:var(--text); transform:translateY(-2px)}
+  .b-shelf .shelf-item.on{border-color:var(--violet-line); background:rgba(124,92,255,.12); color:#e7e0ff}
+  .b-shelf .shelf-item .thumb{width:34px; height:44px}
+  .b-shelf .shelf-item span{font-size:12px; font-weight:600}
+  .b-shelf .shelf-add{pointer-events:auto; width:52px; height:52px; border-radius:13px; border:1px dashed #3a4252; display:grid; place-items:center; color:var(--muted)}
+
+  /* ============================================================
+     VARIANT C — Desk (spatial)
+     ============================================================ */
+  .vC{position:relative; background:
+      radial-gradient(120% 90% at 50% 8%,#141a25,#06080d 72%); overflow:hidden;}
+  .vC::before{
+    content:""; position:absolute; inset:0;
+    background-image:radial-gradient(rgba(140,150,180,.16) 1px,transparent 1px);
+    background-size:28px 28px; opacity:.5;
+    mask-image:radial-gradient(75% 75% at 50% 45%,#000 30%,transparent 80%);
+  }
+  .c-card{
+    position:absolute; border-radius:11px; overflow:hidden; cursor:grab;
+    background:radial-gradient(130% 130% at 26% 0%,#fffdf7,var(--paper) 60%,var(--paper-2));
+    box-shadow:0 40px 80px -30px #000, inset 0 0 0 1px #00000012;
+    transform:rotate(var(--r,0deg)); transition:transform .22s var(--ease), box-shadow .22s var(--ease);
+  }
+  .c-card:hover{transform:rotate(0deg) translateY(-6px) scale(1.015); box-shadow:0 54px 100px -34px #000; z-index:4}
+  .c-card.lifted{z-index:6; transform:rotate(0deg) translateY(-10px) scale(1.03); box-shadow:0 60px 120px -30px #000, 0 0 0 2px var(--violet-line)}
+  .c-card .cardlabel{
+    position:absolute; left:0; right:0; top:0; padding:9px 12px; font-size:11px; font-weight:600;
+    color:#6c6557; background:linear-gradient(180deg,rgba(255,255,255,.6),transparent);
+    display:flex; justify-content:space-between; letter-spacing:.02em;
+  }
+  .c-card .cardlabel .badge{color:#8a7dff; font-weight:700}
+  .c-card .ink-slot{position:absolute; inset:0}
+  .c-card .ink-slot svg{width:100%; height:100%; display:block}
+  .c-card.small .ink-slot{opacity:.9}
+  .c-cover{display:grid; place-items:center}
+  .c-cover .cover-inner{width:86%; aspect-ratio:1/1.414; border-radius:6px; display:grid; place-items:center;
+    background:linear-gradient(140deg,#241f45,#171326); box-shadow:inset 0 0 0 1px #ffffff14;
+    color:#cbbdff; font-weight:800; font-size:20px; letter-spacing:-.5px; text-align:center; padding:10px}
+
+  .c-top{
+    position:absolute; top:0; left:0; right:0; height:62px; display:flex; align-items:center; gap:14px;
+    padding:0 20px; background:linear-gradient(180deg,rgba(6,8,12,.9),rgba(6,8,12,0)); z-index:8;
+  }
+  .c-top .c-crumbs{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted)}
+  .c-top .c-crumbs b{color:var(--text)}
+  .c-top .zoom{margin-left:auto; display:flex; align-items:center; gap:4px; padding:4px; border-radius:12px; background:#0e1117; border:1px solid var(--border)}
+  .c-top .zoom .iconbtn{width:34px;height:34px;border-radius:9px}
+  .c-top .zoom .pct{font-size:12px; color:var(--muted); width:44px; text-align:center; font-variant-numeric:tabular-nums}
+
+  .c-dock{
+    position:absolute; left:50%; bottom:var(--safe-bottom); transform:translateX(-50%);
+    display:flex; align-items:center; gap:3px; padding:8px; border-radius:20px;
+    background:rgba(15,18,24,.92); border:1px solid var(--border);
+    box-shadow:0 22px 50px -18px #000, inset 0 0 0 1px #ffffff05; backdrop-filter:blur(12px); z-index:9;
+  }
+  .c-hint{
+    position:absolute; left:20px; bottom:calc(var(--safe-bottom) + 8px); font-size:11.5px;
+    color:var(--muted-2); display:flex; align-items:center; gap:8px; z-index:7;
+  }
+  .c-hint kbd{font:inherit; font-size:10px; border:1px solid var(--border); border-radius:5px; padding:1px 5px; color:var(--muted)}
+
+  /* ============================================================
+     PROTOTYPE SWITCHER (harness, not part of the design)
+     ============================================================ */
+  .proto-switch{
+    position:fixed; left:50%; bottom:14px; transform:translateX(-50%);
+    display:flex; align-items:center; gap:4px; padding:5px 6px 5px 5px;
+    border-radius:999px; background:#050609; border:1px solid #2e3647;
+    box-shadow:0 16px 40px -12px #000, 0 0 0 1px #ffffff05 inset;
+    z-index:1000; font-size:13px; user-select:none;
+  }
+  .proto-switch button{
+    width:38px; height:38px; border-radius:999px; display:grid; place-items:center; color:#cdd4e6;
+    transition:.15s var(--ease);
+  }
+  .proto-switch button:hover{background:#171c27; color:#fff}
+  .proto-switch button:active{transform:scale(.94)}
+  .proto-switch .plabel{
+    min-width:210px; text-align:center; color:#dfe3ee; font-weight:600; letter-spacing:.1px;
+    display:flex; align-items:center; justify-content:center; gap:8px; padding:0 6px;
+  }
+  .proto-switch .plabel b{color:#fff}
+  .proto-switch .plabel .cdot{width:7px;height:7px;border-radius:50%;background:var(--violet);box-shadow:0 0 10px var(--violet-2)}
+  .proto-switch .ptag{
+    font-size:10px; text-transform:uppercase; letter-spacing:.14em; color:#6f7a92;
+    border-left:1px solid #2e3647; padding-left:10px; margin-left:2px;
+  }
+  :focus-visible{outline:2px solid var(--violet); outline-offset:2px; border-radius:8px}
+
+  @media (max-width:1100px){
+    .vA.is-active{grid-template-columns:76px 300px 1fr}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important; animation:none!important}
+  }
+</style>
+</head>
+<body data-variant="A">
+
+<!-- ================= icon sprite ================= -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.6 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-highlight" viewBox="0 0 24 24"><path d="M14.5 3.5 20.5 9.5 12 18H7l-2.5-2.5Z"/><path d="M4 21h6"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M20 20H9.5L4 14.5 12.5 6l7 7-4.5 4.5"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 5h14"/><path d="M12 5v14"/><path d="M9 19h6"/></symbol>
+    <symbol id="i-lasso" viewBox="0 0 24 24"><path d="M12 4c4.4 0 8 2.2 8 5s-3.6 5-8 5-8-2.2-8-5 3.6-5 8-5Z"/><path d="M8 13.2c0 2.6 1 4.4 1 6.3 0 1.3-.9 2-2 2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a5 5 0 0 0 0 10h3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.4"/><circle cx="17" cy="6" r="2.4"/><circle cx="17" cy="18" r="2.4"/><path d="m8.2 10.9 6.6-3.8M8.2 13.1l6.6 3.8"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 17h4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5Z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5Z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4H6l4-4Z"/><path d="M12 13v8"/></symbol>
+  </defs>
+</svg>
+
+<!-- reusable ink drawing -->
+<template id="ink-tpl">
+  <svg viewBox="0 0 820 1160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <!-- violet highlighter swipe -->
+    <rect x="74" y="250" width="300" height="30" rx="6" fill="#7c5cff" opacity=".16"/>
+    <!-- ink strokes -->
+    <g fill="none" stroke="#2b3346" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <!-- heading -->
+      <path d="M78 132 c 30 -30 62 -30 92 0 s 62 30 92 0 s 62 -30 92 0" opacity=".92"/>
+      <!-- sub / date -->
+      <path d="M78 190 q 26 -18 52 0 t 52 0 t 52 0" opacity=".55" stroke-width="2.3"/>
+      <!-- body lines -->
+      <path d="M80 296 q 28 -16 56 0 t 56 0 t 56 0 t 56 0" opacity=".72" stroke-width="2.6"/>
+      <path d="M80 336 q 28 -16 56 0 t 56 0 t 56 0 t 56 0" opacity=".72" stroke-width="2.6"/>
+      <path d="M80 376 q 28 -16 56 0 t 56 0 t 56 0" opacity=".72" stroke-width="2.6"/>
+
+      <!-- diagram: central nucleus -->
+      <circle cx="300" cy="610" r="112" stroke-width="3.2"/>
+      <circle cx="300" cy="610" r="44" stroke-dasharray="7 9" stroke-width="2.4" opacity=".8"/>
+      <path d="M300 566 q -14 22 0 44 q 14 22 0 44" opacity=".5" stroke-width="2.2"/>
+      <!-- arrows out -->
+      <path d="M410 560 q 66 -34 118 -70"/>
+      <path d="m518 486 14 2 -4 14" />
+      <path d="M410 660 q 70 34 128 66"/>
+      <path d="m528 730 12 -6 4 13"/>
+      <path d="M300 498 q 0 -52 62 -66"/>
+      <path d="m354 430 10 4 -2 11"/>
+      <!-- mitochondria -->
+      <path d="M556 528 q 54 -30 108 0 q 30 44 -6 84 q -54 24 -102 0 q -30 -44 0 -84Z" stroke-width="2.6"/>
+      <path d="M566 552 q 22 -10 44 0 t 44 0" opacity=".55" stroke-width="2.2"/>
+      <path d="M566 580 q 22 -10 44 0 t 44 0" opacity=".55" stroke-width="2.2"/>
+      <!-- labels as cursive -->
+      <path d="M560 400 q 22 -14 44 0 t 44 0" opacity=".6" stroke-width="2.2"/>
+      <path d="M556 760 q 22 -14 44 0 t 44 0" opacity=".6" stroke-width="2.2"/>
+      <path d="M196 470 q 20 -13 40 0 t 40 0" opacity=".6" stroke-width="2.2"/>
+      <!-- underline accent -->
+      <path d="M80 262 q 40 10 120 4 t 130 -2" stroke="#7c5cff" stroke-width="2.6" opacity=".55"/>
+    </g>
+  </svg>
+</template>
+
+<!-- =====================================================================
+     VARIANT A — Rail & Spread
+     ===================================================================== -->
+<section class="variant vA is-active" data-v="A" aria-label="Variant A, Rail and Spread">
+  <nav class="a-rail" aria-label="Primary">
+    <div class="logo" aria-hidden="true">T</div>
+    <div class="divider"></div>
+    <button class="rail-btn" aria-current="page" aria-label="Home"><svg class="icon"><use href="#i-home"/></svg></button>
+    <button class="rail-btn" aria-label="Library"><svg class="icon"><use href="#i-grid"/></svg></button>
+    <button class="rail-btn" aria-label="Search"><svg class="icon"><use href="#i-search"/></svg></button>
+    <button class="rail-btn" aria-label="Bookmarks"><svg class="icon"><use href="#i-star"/></svg></button>
+    <div class="grow"></div>
+    <button class="rail-btn" aria-label="Settings"><svg class="icon"><use href="#i-settings"/></svg></button>
+  </nav>
+
+  <aside class="a-library" aria-label="Library">
+    <div class="lib-head">
+      <div>
+        <h1>Library</h1>
+        <p>5 notebooks · 145 pages</p>
+      </div>
+      <button class="iconbtn accent" aria-label="New notebook"><svg class="icon"><use href="#i-plus"/></svg></button>
+    </div>
+
+    <label class="search">
+      <svg class="icon sm"><use href="#i-search"/></svg>
+      <input type="text" placeholder="Search notebooks and pages" />
+      <kbd>⌘K</kbd>
+    </label>
+
+    <div class="chips" role="tablist" aria-label="Filter">
+      <button class="chip on" role="tab" aria-selected="true">All</button>
+      <button class="chip" role="tab" aria-selected="false">Notebooks</button>
+      <button class="chip" role="tab" aria-selected="false">PDFs</button>
+      <button class="chip" role="tab" aria-selected="false">Recent</button>
+    </div>
+
+    <div class="nb-list">
+      <div class="sec-label">Notebooks</div>
+
+      <button class="nb on">
+        <span class="thumb"></span>
+        <span class="meta"><b>Cell Biology</b><span>24 pages · edited today</span></span>
+        <span class="dot"></span>
+      </button>
+      <button class="nb">
+        <span class="thumb"></span>
+        <span class="meta"><b>Field Notes 2026</b><span>61 pages · edited yesterday</span></span>
+      </button>
+      <button class="nb">
+        <span class="thumb violet"></span>
+        <span class="meta"><b>Product Sketches</b><span>18 pages · edited Mon</span></span>
+      </button>
+      <button class="nb">
+        <span class="thumb"></span>
+        <span class="meta"><b>Meeting Notes</b><span>9 pages · edited Mon</span></span>
+      </button>
+      <button class="nb">
+        <span class="thumb"></span>
+        <span class="meta"><b>Travel Journal</b><span>33 pages · edited Nov 30</span></span>
+      </button>
+
+      <div class="sec-label">Recent pages</div>
+      <button class="nb"><span class="thumb"></span><span class="meta"><b>Lecture 04 — Organelles</b><span>Cell Biology</span></span></button>
+      <button class="nb"><span class="thumb"></span><span class="meta"><b>Site visit — north field</b><span>Field Notes 2026</span></span></button>
+      <button class="nb"><span class="thumb violet"></span><span class="meta"><b>Dock concept v3</b><span>Product Sketches</span></span></button>
+    </div>
+  </aside>
+
+  <main class="a-stage">
+    <div class="a-toolbar">
+      <div class="crumbs">
+        <span>Library</span><span class="sep">/</span>
+        <b>Cell Biology</b><span class="sep">/</span>
+        <span>Lecture 04</span>
+        <span class="tag">Master</span>
+      </div>
+      <div class="right">
+        <button class="iconbtn" aria-label="Undo"><svg class="icon"><use href="#i-undo"/></svg></button>
+        <button class="iconbtn" aria-label="Redo"><svg class="icon"><use href="#i-redo"/></svg></button>
+        <button class="iconbtn" aria-label="Share or export"><svg class="icon"><use href="#i-share"/></svg></button>
+        <button class="iconbtn" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button>
+      </div>
+    </div>
+
+    <div class="a-pagearea">
+      <div class="paper" role="img" aria-label="Handwritten notebook page: Cell Biology, Lecture 04">
+        <div class="rules"></div>
+        <div class="marginline"></div>
+        <div class="ink-slot"></div>
+        <div class="pgnum">04</div>
+      </div>
+    </div>
+
+    <div class="a-dock" role="toolbar" aria-label="Drawing tools">
+      <button class="tool on" aria-label="Pen" aria-pressed="true"><svg class="icon"><use href="#i-pen"/></svg></button>
+      <button class="tool" aria-label="Highlighter"><svg class="icon"><use href="#i-highlight"/></svg></button>
+      <button class="tool" aria-label="Eraser"><svg class="icon"><use href="#i-eraser"/></svg></button>
+      <button class="tool" aria-label="Text"><svg class="icon"><use href="#i-text"/></svg></button>
+      <button class="tool" aria-label="Lasso select"><svg class="icon"><use href="#i-lasso"/></svg></button>
+      <span class="dock-sep"></span>
+      <div class="swatches" aria-label="Ink colour">
+        <button class="swatch on" style="background:#2b3346" aria-label="Ink black"></button>
+        <button class="swatch" style="background:#7c5cff" aria-label="Violet"></button>
+        <button class="swatch" style="background:#e0564f" aria-label="Red"></button>
+        <button class="swatch" style="background:#2f9e6b" aria-label="Green"></button>
+      </div>
+      <span class="dock-sep"></span>
+      <button class="tool" aria-label="Layers"><svg class="icon"><use href="#i-layers"/></svg></button>
+    </div>
+  </main>
+</section>
+
+<!-- =====================================================================
+     VARIANT B — Command Strip
+     ===================================================================== -->
+<section class="variant vB" data-v="B" aria-label="Variant B, Command Strip">
+  <header class="b-strip">
+    <div class="b-brand"><span class="logo" aria-hidden="true">T</span><span>TileNote</span></div>
+    <div class="b-crumbs"><span>Cell Biology</span><span>/</span><b>Lecture 04 — Organelles</b></div>
+
+    <div class="seg" role="tablist" aria-label="Layout mode">
+      <button class="on" role="tab" aria-selected="true"><svg class="icon sm"><use href="#i-grid"/></svg>Master</button>
+      <button role="tab" aria-selected="false"><svg class="icon sm"><use href="#i-book"/></svg>Focus</button>
+    </div>
+
+    <div class="b-actions">
+      <button class="iconbtn" aria-label="Search"><svg class="icon"><use href="#i-search"/></svg></button>
+      <button class="iconbtn" aria-label="Export"><svg class="icon"><use href="#i-share"/></svg></button>
+      <button class="iconbtn" aria-label="Settings"><svg class="icon"><use href="#i-settings"/></svg></button>
+    </div>
+  </header>
+
+  <div class="b-body">
+    <div class="b-tools" role="toolbar" aria-label="Drawing tools">
+      <button class="tool on" aria-label="Pen" aria-pressed="true"><svg class="icon"><use href="#i-pen"/></svg></button>
+      <button class="tool" aria-label="Highlighter"><svg class="icon"><use href="#i-highlight"/></svg></button>
+      <button class="tool" aria-label="Eraser"><svg class="icon"><use href="#i-eraser"/></svg></button>
+      <button class="tool" aria-label="Text"><svg class="icon"><use href="#i-text"/></svg></button>
+      <button class="tool" aria-label="Lasso select"><svg class="icon"><use href="#i-lasso"/></svg></button>
+      <span class="dock-sep"></span>
+      <button class="tool" aria-label="Layers"><svg class="icon"><use href="#i-layers"/></svg></button>
+    </div>
+
+    <div class="b-pagewrap">
+      <div class="paper" role="img" aria-label="Handwritten notebook page: Cell Biology, Lecture 04">
+        <div class="rules"></div>
+        <div class="ink-slot"></div>
+        <div class="pgnum">04</div>
+      </div>
+    </div>
+
+    <div class="b-shelf" aria-label="Open pages">
+      <div class="shelf-item on"><span class="thumb"></span><span>Lecture 04</span></div>
+      <div class="shelf-item"><span class="thumb"></span><span>Lecture 03</span></div>
+      <div class="shelf-item"><span class="thumb violet"></span><span>Diagram drill</span></div>
+      <button class="shelf-add" aria-label="Open another page"><svg class="icon"><use href="#i-plus"/></svg></button>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================================
+     VARIANT C — Desk (spatial)
+     ===================================================================== -->
+<section class="variant vC" data-v="C" aria-label="Variant C, Desk">
+  <div class="c-top">
+    <div class="c-crumbs"><b>Cell Biology</b><span>·</span><span>4 pages open</span></div>
+    <div class="zoom">
+      <button class="iconbtn" aria-label="Zoom out"><svg class="icon"><use href="#i-minus"/></svg></button>
+      <span class="pct">86%</span>
+      <button class="iconbtn" aria-label="Zoom in"><svg class="icon"><use href="#i-plus"/></svg></button>
+    </div>
+  </div>
+
+  <div class="desk">
+    <!-- focus page -->
+    <article class="c-card" style="--r:-.6deg; left:50%; top:50%; width:min(46vw,560px); height:min(74vh,760px); transform:translate(-50%,-50%) rotate(-.6deg);" data-focus="1">
+      <div class="cardlabel"><span>Lecture 04 — Organelles</span><span class="badge">● live</span></div>
+      <div class="ink-slot"></div>
+    </article>
+
+    <!-- surrounding pages / covers -->
+    <article class="c-card small" style="--r:-5deg; left:8%; top:12%; width:min(18vw,210px); height:min(26vh,270px)">
+      <div class="cardlabel"><span>Lecture 03</span></div>
+      <div class="ink-slot"></div>
+    </article>
+
+    <article class="c-card small" style="--r:4deg; right:7%; top:9%; width:min(19vw,220px); height:min(27vh,285px)">
+      <div class="cardlabel"><span>Diagram drill</span></div>
+      <div class="ink-slot"></div>
+    </article>
+
+    <article class="c-card small" style="--r:4.5deg; right:9%; bottom:15%; width:min(17vw,200px); height:min(24vh,250px)">
+      <div class="cardlabel"><span>Summary</span></div>
+      <div class="ink-slot"></div>
+    </article>
+
+    <article class="c-card c-cover" style="--r:-4deg; left:7%; bottom:13%; width:min(17vw,200px); height:min(25vh,260px)">
+      <div class="cover-inner">Cell<br/>Biology</div>
+    </article>
+
+    <article class="c-card small" style="--r:-2deg; left:33%; bottom:6%; width:min(12vw,150px); height:min(17vh,180px); opacity:.86">
+      <div class="cardlabel"><span>Scratch</span></div>
+      <div class="ink-slot"></div>
+    </article>
+  </div>
+
+  <div class="c-hint"><svg class="icon sm"><use href="#i-lasso"/></svg> Tap a page to lift it · drag to arrange <kbd>prototype</kbd></div>
+
+  <div class="c-dock" role="toolbar" aria-label="Drawing tools">
+    <button class="tool on" aria-label="Pen" aria-pressed="true"><svg class="icon"><use href="#i-pen"/></svg></button>
+    <button class="tool" aria-label="Highlighter"><svg class="icon"><use href="#i-highlight"/></svg></button>
+    <button class="tool" aria-label="Eraser"><svg class="icon"><use href="#i-eraser"/></svg></button>
+    <button class="tool" aria-label="Text"><svg class="icon"><use href="#i-text"/></svg></button>
+    <span class="dock-sep"></span>
+    <div class="swatches" aria-label="Ink colour">
+      <button class="swatch on" style="background:#2b3346" aria-label="Ink black"></button>
+      <button class="swatch" style="background:#7c5cff" aria-label="Violet"></button>
+      <button class="swatch" style="background:#e0564f" aria-label="Red"></button>
+    </div>
+    <span class="dock-sep"></span>
+    <button class="tool" aria-label="Add page"><svg class="icon"><use href="#i-plus"/></svg></button>
+  </div>
+</section>
+
+<!-- ================= prototype harness ================= -->
+<div class="proto-switch" role="group" aria-label="Prototype variant switcher">
+  <button id="sw-prev" aria-label="Previous variant"><svg class="icon"><use href="#i-chev-l"/></svg></button>
+  <div class="plabel"><span class="cdot" aria-hidden="true"></span><span id="sw-label"><b>A</b> · Rail &amp; Spread</span></div>
+  <button id="sw-next" aria-label="Next variant"><svg class="icon"><use href="#i-chev-r"/></svg></button>
+  <span class="ptag">prototype</span>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // inject the shared ink drawing into every slot
+  var tpl = document.getElementById("ink-tpl");
+  document.querySelectorAll(".ink-slot").forEach(function(slot){
+    slot.replaceChildren(tpl.content.cloneNode(true));
+  });
+
+  // ---- variant switching ----
+  var VARIANTS = [
+    ["A", "Rail & Spread"],
+    ["B", "Command Strip"],
+    ["C", "Desk"]
+  ];
+  var body = document.body;
+  var label = document.getElementById("sw-label");
+  var current = 0;
+
+  function apply(key, updateUrl){
+    var idx = VARIANTS.findIndex(function(v){ return v[0] === key; });
+    if (idx < 0) idx = 0;
+    current = idx;
+    var k = VARIANTS[idx][0], name = VARIANTS[idx][1];
+    body.dataset.variant = k;
+    document.querySelectorAll(".variant").forEach(function(el){
+      el.classList.toggle("is-active", el.dataset.v === k);
+    });
+    label.innerHTML = "<b>" + k + "</b> · " + name;
+    if (updateUrl) {
+      try {
+        var u = new URL(window.location.href);
+        u.searchParams.set("variant", k);
+        history.replaceState(null, "", u);
+      } catch (err) {
+        /* file:// pages can have an opaque origin; keep the switcher working anyway */
+      }
+    }
+  }
+
+  function cycle(step){
+    var next = (current + step + VARIANTS.length) % VARIANTS.length;
+    apply(VARIANTS[next][0], true);
+  }
+
+  document.getElementById("sw-prev").addEventListener("click", function(){ cycle(-1); });
+  document.getElementById("sw-next").addEventListener("click", function(){ cycle(1); });
+
+  window.addEventListener("keydown", function(e){
+    var el = document.activeElement;
+    var typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+    if (typing) return;
+    if (e.key === "ArrowLeft") { e.preventDefault(); cycle(-1); }
+    if (e.key === "ArrowRight") { e.preventDefault(); cycle(1); }
+  });
+
+  var start = new URLSearchParams(window.location.search).get("variant") || "A";
+  apply(start, false);
+
+  // ---- variant C: lift a page ----
+  document.querySelectorAll(".c-card").forEach(function(card){
+    card.addEventListener("click", function(){
+      var lifted = card.classList.contains("lifted");
+      document.querySelectorAll(".c-card").forEach(function(c){ c.classList.remove("lifted"); });
+      if (!lifted) card.classList.add("lifted");
+    });
+  });
+})();
+</script>
+</body>
+</html>

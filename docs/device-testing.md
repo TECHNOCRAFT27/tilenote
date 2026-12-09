@@ -1,0 +1,159 @@
+# Running TileNote on the tablet
+
+Target device: Xiaomi Redmi Pad SE (HyperOS). Nothing here needs Android Studio or a
+host Android SDK — the CLI uses Docker, and falls back to the build image's `adb`.
+
+## 1. Prepare the tablet
+
+1. Settings → About tablet → tap **HyperOS version** seven times.
+2. Settings → Additional settings → **Developer options**:
+   - enable **USB debugging**
+   - enable **Install via USB** (HyperOS may require a signed-in account and network)
+   - optionally enable **USB debugging (Security settings)** if MIUI blocks input injection
+3. Connect a data-capable USB cable.
+4. Choose **File transfer / MTP** on the tablet, not "Charging only".
+5. Accept **Allow USB debugging?** and tick *Always allow from this computer*.
+
+## 2. Check the connection
+
+```bash
+./cli/tilenote doctor
+```
+
+Expected line:
+
+```
+devices         1234567890abcdef
+```
+
+If it says `devices none detected`, the cable, the mode, or the RSA prompt is the cause —
+not the app. `lsusb` on the host should show a Xiaomi entry.
+
+## 3. Build, install, launch
+
+```bash
+./cli/tilenote build
+./cli/tilenote install
+./cli/tilenote run
+```
+
+### Install without a USB cable (LocalSend)
+
+If `adb`/USB is unavailable, the APK can be side-loaded over the local network:
+
+1. Put PC and tablet on the same Wi-Fi.
+2. Open LocalSend on both devices.
+3. On the PC, send:
+   `app/build/outputs/apk/debug/app-debug.apk`
+4. Accept the transfer on the tablet.
+5. Open the received APK from LocalSend's file notification.
+6. HyperOS will ask to allow **Install unknown apps** for LocalSend (or the file
+   manager) — allow it for that app only, then install.
+
+This side-loads the same debug APK; it does not require `adb`. The trade-offs are no
+`adb logcat`, no automatic launch, and HyperOS may still apply its own unknown-source
+restrictions. USB + `./cli/tilenote run` remains the supported path.
+
+`install` uses host `adb` when available, otherwise runs the image's `adb` with
+`/dev/bus/usb` passed through. `run` adds:
+
+```bash
+adb shell am start -W -n dev.tilenote.app/.MainActivity
+```
+
+If HyperOS refuses the install, the CLI prints the device message verbatim. Common ones:
+
+| Message | Meaning |
+| --- | --- |
+| `INSTALL_FAILED_USER_RESTRICTED` | "Install via USB" is off, or the MIUI account check failed |
+| `device unauthorized` | Accept the RSA prompt on the tablet, or revoke USB debugging authorisations and replug |
+| `no devices/emulators found` | Cable/mode problem; try another USB port or cable |
+
+## 4. Manual checks on the device
+
+These are the M1 acceptance checks. Record pass/fail, do not assume.
+
+**First launch and library**
+
+- [ ] First launch shows an empty library and a **New notebook** action, not sample notes.
+- [ ] Creating a notebook adds it under the selected folder (or **Unfiled**) and opens a page.
+- [ ] Adding two more pages updates the page count and the page list.
+- [ ] Renaming a notebook and a page updates the sidebar immediately.
+- [ ] Search filters notebooks by title/subject and pages by title.
+- [ ] Folders appear from notebook subjects and filter the page list.
+
+**Drawing**
+
+- [ ] Pen draws a continuous line; lifting and drawing again adds a second stroke.
+- [ ] Pencil looks lighter/grainier than pen.
+- [ ] Highlighter draws a translucent, wider line.
+- [ ] Eraser removes whole strokes it crosses, not partial pixels.
+- [ ] Fine/Medium/Bold changes the next stroke; the eraser has three sizes too.
+- [ ] Dragging the thickness slider changes the next pen/pencil/highlighter width; the
+      dot preview and the dock label follow it. Tapping a preset dot restores the preset.
+- [ ] The dock scrolls horizontally; dragging on the slider moves the slider and does not
+      scroll the dock, so the width can be changed without hunting for the thumb.
+- [ ] Tapping a colour dot changes the next stroke's colour; the highlighter palette
+      offers its own colours.
+- [ ] The **+** colour dot opens the custom picker: hue, saturation, and brightness
+      update the preview and "Use colour" applies it to the next stroke.
+- [ ] Ticking **Keep in the dock palette** and applying adds a swatch to the dock; the
+      swatch selects the colour, and reopening the picker on that colour offers Remove.
+- [ ] Saved custom colours survive a force-stop and relaunch.
+- [ ] Undo restores the last stroke; Redo puts it back.
+
+**Auto-Tile workspace**
+
+- [ ] Splitting opens a second panel side by side; a third gives one large panel plus
+      two stacked; a fourth switches to a grid.
+- [ ] Auto / Main / Grid chips change the arrangement.
+- [ ] Dragging the vertical and horizontal split handles resizes panels and clamps.
+- [ ] Clicking a panel focuses it (violet border); undo affects only that panel.
+- [ ] Maximise fills the workspace with one panel; restore brings the others back.
+- [ ] Closing a panel removes it and keeps at least one focus target.
+- [ ] A fifth panel is refused with a message.
+- [ ] **Focus** hides rail and sidebars; exiting restores them.
+- [ ] Rotate to portrait: narrow shell shows pages, opening one shows the workspace with
+      a back arrow.
+- [ ] Android back from the workspace returns to pages; back from Settings returns to
+      the workspace.
+
+**Page, media, export**
+
+- [ ] The top-bar slider and ±10% buttons zoom the focused page from 60% to 300%; the
+      percentage label follows, and reset returns it to 100% with the page centred. A
+      narrow workspace hides the ± buttons but keeps the slider, label, and reset.
+- [ ] Two fingers on a page pan it; a pinch zooms around the point between the fingers.
+      One finger still draws and does not leave a stray stroke when the second finger lands.
+- [ ] Pan is clamped: the page cannot be dragged entirely off the canvas.
+- [ ] In a split workspace, pinch/pan on one tile does not move the other tile, and the
+      top-bar zoom reflects the focused tile.
+- [ ] Media chips stay on top of the page while zoomed; they may catch up at the end of a
+      pinch, but must never stay misaligned after release.
+- [ ] Settings → Ruled / Dots / Blank redraws every page immediately.
+- [ ] Insert image from the dock shows the image on the page; remove badge deletes it.
+- [ ] Insert link opens the URL in a browser; a bad link shows a message, not a crash.
+- [ ] Insert audio shows a chip; tapping it plays and pauses.
+- [ ] Export PDF and PNG, save to Downloads, open both files: ink and guides match the
+      page, images appear, link/audio chips appear.
+- [ ] Force-stop the app from Settings, reopen: pages, strokes, media, and last page
+      survive.
+- [ ] Airplane mode: everything except opening an external link still works.
+- [ ] Settings → Clear library removes all notebooks and imported media.
+
+## 5. Logs
+
+```bash
+adb logcat -s AndroidRuntime:E TileNote:V
+```
+
+A crash appears as `FATAL EXCEPTION` with a `dev.tilenote.app` stack. Capture it
+verbatim rather than paraphrasing.
+
+## 6. Uninstall
+
+```bash
+adb uninstall dev.tilenote.app
+```
+
+This removes the app-private library, including the JSON file and its backup.

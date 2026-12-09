@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1
+#
+# Reproducible Android build image. No Android Studio, no host packages.
+# The image contains only the JDK, Android SDK command-line tools, and Gradle.
+FROM ubuntu:24.04
+
+ARG UID=1000
+ARG GID=1000
+ARG ANDROID_CMDLINE_TOOLS=11076708
+ARG GRADLE_VERSION=8.14.8
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+ENV ANDROID_HOME=/opt/android-sdk
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV GRADLE_USER_HOME=/home/gradle
+ENV PATH=${PATH}:${ANDROID_HOME}/platform-tools
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        unzip \
+        util-linux \
+        openjdk-21-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" \
+    && curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip" \
+        -o /tmp/cmdline-tools.zip \
+    && unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools \
+    && mv /tmp/cmdline-tools/cmdline-tools "${ANDROID_HOME}/cmdline-tools/latest" \
+    && rm -rf /tmp/cmdline-tools /tmp/cmdline-tools.zip
+
+RUN yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null \
+    && "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install \
+        "platform-tools" \
+        "platforms;android-36" \
+        "build-tools;36.0.0" > /dev/null
+
+RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
+        -o /tmp/gradle.zip \
+    && unzip -q /tmp/gradle.zip -d /opt \
+    && ln -s "/opt/gradle-${GRADLE_VERSION}/bin/gradle" /usr/local/bin/gradle \
+    && rm /tmp/gradle.zip
+
+RUN mkdir -p "${GRADLE_USER_HOME}" \
+    && chown -R "${UID}:${GID}" "${GRADLE_USER_HOME}" \
+    && printf '%s\n' \
+        '#!/bin/bash' \
+        'set -euo pipefail' \
+        'home="${GRADLE_USER_HOME:-/home/gradle}"' \
+        'mkdir -p "$home/caches"' \
+        'exec 9>"$home/.tilenote-build.lock"' \
+        'flock 9' \
+        '# A killed container leaves Gradle lock files behind; clear them while exclusive.' \
+        'find "$home/caches" -name "*.lock" -type f -delete 2>/dev/null || true' \
+        'if [ "${1:-}" = "--system" ]; then' \
+        '  shift' \
+        '  exec gradle "$@"' \
+        'fi' \
+        'exec ./gradlew "$@"' \
+        > /usr/local/bin/tilenote-gradle \
+    && chmod +x /usr/local/bin/tilenote-gradle
+
+USER ${UID}:${GID}
+WORKDIR /work
+
+CMD ["bash"]
