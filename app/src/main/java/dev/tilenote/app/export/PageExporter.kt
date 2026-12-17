@@ -84,15 +84,19 @@ object PageExporter {
     }
 
     private fun drawPage(context: Context, canvas: Canvas, page: Page, settings: AppSettings) {
-        PageRenderer.drawPaper(canvas)
-        PageRenderer.drawGuide(canvas, settings.paperStyle)
-        page.elements.forEach { element ->
-            if (element.kind == ElementKind.IMAGE) drawImage(context, canvas, element)
-        }
+        val paper = settings.theme.pageArgb
+        PageRenderer.drawPaper(canvas, paper)
+        PageRenderer.drawGuide(canvas, settings.paperStyle, paper)
+        page.elements
+            .filter { it.kind == ElementKind.IMAGE && it.layer == Element.LAYER_UNDER_INK }
+            .forEach { drawImage(context, canvas, it) }
         PageRenderer.drawStrokes(canvas, page.strokes)
-        page.elements.forEach { element ->
-            if (element.kind != ElementKind.IMAGE) drawChip(canvas, element)
-        }
+        page.elements
+            .filter { it.kind == ElementKind.IMAGE && it.layer != Element.LAYER_UNDER_INK }
+            .forEach { drawImage(context, canvas, it) }
+        page.elements
+            .filter { it.kind != ElementKind.IMAGE }
+            .forEach { drawChip(canvas, it) }
     }
 
     private fun drawImage(context: Context, canvas: Canvas, element: Element) {
@@ -100,15 +104,7 @@ object PageExporter {
             drawChip(canvas, element.copy(label = element.label.ifBlank { "Missing image" }))
             return
         }
-        val rect = RectF(element.x, element.y, element.x + element.width, element.y + element.height)
-        val clip = Path().apply {
-            addRoundRect(rect, 18f, 18f, Path.Direction.CW)
-        }
-        canvas.save()
-        canvas.clipPath(clip)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
-        canvas.drawBitmap(bitmap, null, rect, paint)
-        canvas.restore()
+        PageRenderer.drawImage(canvas, bitmap, element)
         bitmap.recycle()
     }
 
@@ -116,62 +112,74 @@ object PageExporter {
         val rect = RectF(element.x, element.y, element.x + element.width, element.y + element.height)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = if (element.kind == ElementKind.AUDIO) 0xFFEDE9F8.toInt() else 0xFFEFE8DA.toInt()
+            color = when (element.kind) {
+                ElementKind.AUDIO -> 0xFFEDE9F8.toInt()
+                ElementKind.TEXT -> 0xFFF3EFE2.toInt()
+                else -> 0xFFEFE8DA.toInt()
+            }
         }
         canvas.drawRoundRect(rect, 20f, 20f, fill)
 
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.4f
-            color = if (element.kind == ElementKind.AUDIO) 0xFF6E5BD6.toInt() else 0xFFC9B9E8.toInt()
+            color = when (element.kind) {
+                ElementKind.AUDIO -> 0xFF6E5BD6.toInt()
+                ElementKind.TEXT -> 0xFFB9A77E.toInt()
+                else -> 0xFFC9B9E8.toInt()
+            }
         }
         canvas.drawRoundRect(rect, 20f, 20f, border)
 
+        val isText = element.kind == ElementKind.TEXT
         val accent = if (element.kind == ElementKind.AUDIO) 0xFF5B45E0.toInt() else 0xFF7A68D8.toInt()
         val badge = 34f
         val cx = element.x + 24f + badge / 2f
         val cy = element.y + element.height / 2f
-        canvas.drawCircle(cx, cy, badge / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = accent
-        })
-        val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3.2f
-            strokeCap = Paint.Cap.ROUND
-            color = Color.WHITE
-        }
-        if (element.kind == ElementKind.AUDIO) {
-            val triangle = Path().apply {
-                moveTo(cx - 5f, cy - 8f)
-                lineTo(cx + 9f, cy)
-                lineTo(cx - 5f, cy + 8f)
-                close()
+        if (!isText) {
+            canvas.drawCircle(cx, cy, badge / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = accent
+            })
+            val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 3.2f
+                strokeCap = Paint.Cap.ROUND
+                color = Color.WHITE
             }
-            canvas.drawPath(triangle, Paint(glyph).apply { style = Paint.Style.FILL; color = Color.WHITE })
-        } else {
-            canvas.drawArc(
-                RectF(cx - 6f, cy - 7f, cx + 2f, cy + 7f),
-                -70f, 140f, false, glyph,
-            )
-            canvas.drawArc(
-                RectF(cx - 2f, cy - 7f, cx + 6f, cy + 7f),
-                -70f, 140f, false, glyph,
-            )
+            if (element.kind == ElementKind.AUDIO) {
+                val triangle = Path().apply {
+                    moveTo(cx - 5f, cy - 8f)
+                    lineTo(cx + 9f, cy)
+                    lineTo(cx - 5f, cy + 8f)
+                    close()
+                }
+                canvas.drawPath(triangle, Paint(glyph).apply { style = Paint.Style.FILL; color = Color.WHITE })
+            } else {
+                canvas.drawArc(
+                    RectF(cx - 6f, cy - 7f, cx + 2f, cy + 7f),
+                    -70f, 140f, false, glyph,
+                )
+                canvas.drawArc(
+                    RectF(cx - 2f, cy - 7f, cx + 6f, cy + 7f),
+                    -70f, 140f, false, glyph,
+                )
+            }
         }
 
-        val textLeft = element.x + 24f + badge + 18f
+        val textLeft = if (isText) element.x + 24f else element.x + 24f + badge + 18f
         val maxWidth = (element.x + element.width - 24f - textLeft).coerceAtLeast(40f)
         val label = element.label.ifBlank {
             when (element.kind) {
                 ElementKind.AUDIO -> "Audio note"
                 ElementKind.LINK -> element.target
+                ElementKind.TEXT -> element.target
                 else -> "Attachment"
             }
         }
         val titlePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF263041.toInt()
-            textSize = 30f
+            textSize = if (isText) 26f else 30f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         canvas.drawText(
@@ -183,6 +191,7 @@ object PageExporter {
         val hint = when (element.kind) {
             ElementKind.AUDIO -> "Audio file"
             ElementKind.LINK -> "Link"
+            ElementKind.TEXT -> "Text note"
             else -> ""
         }
         if (hint.isNotEmpty()) {

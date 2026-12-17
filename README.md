@@ -1,11 +1,11 @@
 # TileNote
 
-An offline-first handwritten notebook for Android tablets. M1 is a working prototype:
+An offline-first handwritten notebook for Android tablets. M2 is a daily-use prototype:
 a Jetpack Compose shell around a custom Android `View` that draws ink with `Canvas`.
 
-<p align="center"><em>Graphite chrome · violet accent · warm paper · no cloud</em></p>
+<p align="center"><em>Quiet tablet notes · Xiaomi-inspired light surfaces · local by default</em></p>
 
-## What M1 is
+## What M2 is
 
 - **An empty, local library** on first launch: create notebooks, add pages, write.
 - **Three-area shell**: navigation rail, folders, pages, and a large writing workspace.
@@ -19,11 +19,25 @@ a Jetpack Compose shell around a custom Android `View` that draws ink with `Canv
 - **Tool dock**: pen, pencil, highlighter, eraser; three quick sizes plus a continuous
   thickness slider; an eight-colour ink palette plus six highlighter colours; a custom
   HSV colour picker with a saved dock palette; undo/redo. All controls are touch-sized.
+  The dock can be docked to the bottom or **floated** and dragged anywhere; its position
+  and its visible sections survive a relaunch.
+- **Appearance**: Redmi-style light surfaces and yellow accent by default, with dark or
+  custom themes available in Settings. Accent, toolbar, and page colours can be changed;
+  up to 12 named themes can be saved and re-applied.
 - **Paper styles**: dots, ruled, or blank, applied to every page from Settings.
-- **Media on the page**: insert an image, a link, or an audio clip, or record a voice
-  note with the microphone. Images, audio, and recordings are copied into app-private
-  storage so they keep working after the picker grant expires. Recordings show their
-  duration, play/pause from the page, and ask before deletion.
+- **Media on the page**: insert an image, paste one from the clipboard, a link, or an
+  audio clip, or record a voice note with the microphone. Images can be dragged, resized,
+  rotated, cropped, snapped to an aspect ratio, and placed either above the ink or
+  beneath it so handwriting draws over the photo. Image files are decoded with a cache.
+  Recordings show their duration, play/pause from the page, and ask before deletion.
+- **Smart calculator**: a dependency-free expression evaluator (precedence, brackets,
+  powers, percent, `sqrt`, `log`, `sin`, …) with the result insertable on the page as a
+  text card.
+- **Optional assistant**: on-device answers for counts, outlines, dates, and sums need no
+  setup. A user-configured HTTPS, OpenAI-compatible endpoint and key enable external
+  answers; the key stays in app-private preferences, is never written to the library,
+  and is only sent to that endpoint when the user presses **Ask model**. The assistant is
+  explicit about being unconfigured rather than pretending to answer.
 - **Export**: write the focused page to a user-chosen PDF or PNG through the Storage
   Access Framework (no storage permission).
 - **Canvas viewport** from 10% to 600%: two-finger pinch zoom and two-finger pan on the
@@ -37,8 +51,9 @@ a Jetpack Compose shell around a custom Android `View` that draws ink with `Canv
   schema did not need a migration.
 - Search across notebook titles, subjects, and page titles.
 
-M1 is deliberately small. There is no account, sync, telemetry, cloud, stylus pressure,
-tilt, hover, palm rejection, text layer, page reordering, or partial-pixel erasing.
+M2 is still deliberately small. There is no account, sync, telemetry, cloud, stylus
+pressure, tilt, hover, palm rejection, full text editing layer, page reordering, or
+partial-pixel erasing. Network access is declared only for the opt-in assistant.
 
 ## Layout
 
@@ -81,7 +96,7 @@ Gradle caches live in the named volume `tilenote-gradle`. If an earlier build wa
 the CLI stops its own leftover containers and clears the stale Gradle lock files before
 the next build, so the shared cache cannot deadlock.
 
-Detailed tablet steps and the M1 acceptance checklist are in
+Detailed tablet steps and the acceptance checklist are in
 [`docs/device-testing.md`](docs/device-testing.md).
 
 On the Xiaomi Redmi Pad SE: enable **Developer options → USB debugging** and
@@ -96,12 +111,14 @@ app/                         Android app
   ui/App.kt                  shell: rail, resizable folders/pages columns, focus mode
   ui/library/                folder sidebar and notebook/page list, search, rename
   ui/workspace/              Auto-Tile grid, page panels, media overlays, tool dock
+  ui/assistant/              on-device helper, optional HTTPS model client, key store
   ui/canvas/InkCanvasView    custom View: MotionEvent + Canvas
   ui/WorkspaceViewModel.kt   panels, tool state, per-panel undo, media, export
   render/PageRenderer.kt     shared page drawing for the canvas and exports
   export/PageExporter.kt     PNG/PDF output through SAF
 core/document/               pure Kotlin/JVM, no Android imports
-  model/                     Library, Notebook, Page, Stroke, Element, tool sizes
+  calc/                      dependency-free expression parser
+  model/                     Library, Notebook, Page, Stroke, Element, theme, dock
   layout/                    normalised Auto-Tile solver (1–4 panels)
   codec/                     versioned kotlinx.serialization envelope
   store/                     atomic file store with backup
@@ -109,7 +126,7 @@ core/document/               pure Kotlin/JVM, no Android imports
 cli/tilenote                 Python 3 standard library CLI
 docker/Dockerfile.android    JDK 21 + Android SDK 36 + Gradle 8.14.8
 docs/adr/                    architecture decisions
-docs/device-testing.md       tablet setup and M1 acceptance checklist
+docs/device-testing.md       tablet setup and acceptance checklist
 prototype/                   throwaway HTML exploration (not built or shipped)
 ```
 
@@ -124,8 +141,13 @@ prototype/                   throwaway HTML exploration (not built or shipped)
 - If the primary file is corrupt, the backup is read.
 - A file from a newer schema is refused instead of silently losing fields.
 - Panel layout, split ratios, per-panel viewport, open tabs, full-screen state, and tool
-  choices are session state. The library, paper style, sidebar visibility, saved custom
-  colours, and the last-open notebook/page id are persisted.
+  choices are session state. The library, paper style, sidebar visibility, dock position
+  and sections, theme colours and saved themes, saved custom colours, and the last-open
+  notebook/page id are persisted.
+- The optional assistant endpoint, model name, and key live in app-private
+  `SharedPreferences` (`assistant`), never in `library.json`, and are excluded from cloud
+  backup and device transfer by `backup_rules.xml` / `data_extraction_rules.xml`.
+  Removing the key returns the assistant to on-device mode.
 
 ## Pinned toolchain
 
@@ -149,10 +171,11 @@ Verified on this machine (2026-12-09) inside `tilenote-android:36`:
 | Check | Result |
 | --- | --- |
 | `:app:assembleDebug` | **passes** — `app/build/outputs/apk/debug/app-debug.apk` |
-| APK size | 12,157,881 bytes (≈ 11.6 MiB) |
+| Version | 0.2.0 (versionCode 2, M2) |
+| APK size | 12,339,245 bytes (≈ 11.8 MiB) |
 | `aapt2 dump badging` | package `dev.tilenote.app`, minSdk 26, target/compile 36, launchable `dev.tilenote.app.MainActivity` |
 | Native ABIs | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (arm64 covers the Redmi Pad SE) |
-| `:core:document:test` | **18 / 18 pass** — codec with elements and voice-note duration, newer-schema refusal, legacy defaults, saved custom colours, UI preferences, zoom/log-slider mapping, paper styles, atomic store + backup recovery, empty library, undo/redo, eraser geometry, Auto-Tile solver (1–4 panels, main/grid, clamping) |
+| `:core:document:test` | **25 / 25 pass** — codec with elements, image transform fields and voice-note duration, newer-schema refusal, legacy defaults, saved custom colours, UI preferences (including dock position/groups), theme settings/normalisation/saved themes, dock-group normalisation, zoom/log-slider mapping, paper styles, atomic store + backup recovery, empty library, undo/redo, eraser geometry, Auto-Tile solver, calculator precedence/errors/formatting |
 | `:app:lintDebug` | build passes; **0 errors, 10 warnings** (five “newer dependency” notes and five KTX style suggestions) |
 
 The five dependency warnings are deliberate: `activity-compose 1.13.0`, `lifecycle 2.11.1`
@@ -172,6 +195,10 @@ and AGP 8.13.2 means pinning their last compatible releases.
 - Persistence across a process kill, rotation, Android back, focus/master transitions.
 - HyperOS install behaviour (`INSTALL_FAILED_USER_RESTRICTED` and friends).
 - Performance on the Snapdragon 680 with several open panels and media-heavy pages.
+- Theme switching and guide legibility on the tablet panel, saved-theme round trips.
+- Floating-dock dragging, rotation placement, and dock-section toggles.
+- Image drag/resize/rotate/crop/aspect/layer feel, especially at 600% zoom.
+- Calculator and assistant keyboard/IME behaviour, and real assistant endpoint calls.
 
 Do not treat the APK build as proof that the UI works. Use
 [`docs/device-testing.md`](docs/device-testing.md) for the acceptance checklist.

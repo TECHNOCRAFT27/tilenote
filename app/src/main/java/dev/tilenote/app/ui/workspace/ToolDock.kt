@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,12 +61,12 @@ import dev.tilenote.app.ui.InkArgb
 import dev.tilenote.app.ui.StrokeRange
 import dev.tilenote.app.ui.UiState
 import dev.tilenote.app.ui.WorkspaceViewModel
-import dev.tilenote.app.ui.components.GlyphButton
 import dev.tilenote.app.ui.media.formatDuration
-import dev.tilenote.app.ui.theme.Glyph
-import dev.tilenote.app.ui.theme.GlyphIcon
+import dev.tilenote.app.ui.theme.AppIcon
+import dev.tilenote.app.ui.theme.AppIcons
 import dev.tilenote.app.ui.theme.Ink
 import dev.tilenote.app.ui.theme.Metrics
+import dev.tilenote.core.document.model.DockGroups
 import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.ToolKind
 import dev.tilenote.core.document.model.ToolSizes
@@ -84,6 +85,9 @@ fun ToolDock(
     state: UiState,
     vm: WorkspaceViewModel,
     modifier: Modifier = Modifier,
+    floating: Boolean = false,
+    onOpenCalculator: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
 ) {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importMedia(it, ElementKind.IMAGE) }
@@ -119,9 +123,14 @@ fun ToolDock(
     val scroll = rememberScrollState()
     val palette = InkArgb.paletteFor(if (state.tool == ToolKind.ERASER) ToolKind.PEN else state.tool)
     val savedColors = state.library.settings.savedColors
+    val groups = state.uiPrefs.toolbarGroups
 
-    Column(modifier.fillMaxWidth().background(Ink.Panel)) {
-        HorizontalDivider(color = Ink.Hairline)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .then(if (floating) Modifier else Modifier.background(Ink.Panel)),
+    ) {
+        if (!floating) HorizontalDivider(color = Ink.Hairline)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -131,166 +140,198 @@ fun ToolDock(
             Row(
                 Modifier
                     .height(Metrics.DockHeight)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                ToolButton(Glyph.PEN, "Pen", state.tool == ToolKind.PEN) { vm.setTool(ToolKind.PEN) }
-                ToolButton(Glyph.PENCIL, "Pencil", state.tool == ToolKind.PENCIL) { vm.setTool(ToolKind.PENCIL) }
-                ToolButton(Glyph.HIGHLIGHTER, "Highlighter", state.tool == ToolKind.MARKER) { vm.setTool(ToolKind.MARKER) }
-                ToolButton(Glyph.ERASER, "Eraser", state.tool == ToolKind.ERASER) { vm.setTool(ToolKind.ERASER) }
-
-                DockDivider()
-
-                if (state.tool == ToolKind.ERASER) {
-                    ToolSizes.eraser.forEachIndexed { index, radius ->
-                        SizeDot(
-                            diameter = (6 + index * 6).dp,
-                            selected = state.eraserIndex == index,
-                            description = "Eraser size ${ToolSizes.names[index]}",
-                            onClick = { vm.setEraserIndex(index) },
-                        )
-                    }
-                } else {
-                    ToolSizes.pen.forEachIndexed { index, _ ->
-                        SizeDot(
-                            diameter = (6 + index * 5).dp,
-                            selected = state.strokeWidthOverride == null && state.sizeIndex == index,
-                            description = "${ToolSizes.names[index]} stroke",
-                            onClick = { vm.setSizeIndex(index) },
-                        )
-                    }
-                    ThicknessSlider(
-                        value = state.strokeWidth,
-                        range = StrokeRange.forTool(state.tool),
-                        onChange = vm::setStrokeWidth,
-                    )
+                if (DockGroups.TOOLS in groups) {
+                    ToolButton(AppIcons.Pen, "Pen", state.tool == ToolKind.PEN) { vm.setTool(ToolKind.PEN) }
+                    ToolButton(AppIcons.Pencil, "Pencil", state.tool == ToolKind.PENCIL) { vm.setTool(ToolKind.PENCIL) }
+                    ToolButton(AppIcons.Highlighter, "Highlighter", state.tool == ToolKind.MARKER) { vm.setTool(ToolKind.MARKER) }
+                    ToolButton(AppIcons.Eraser, "Eraser", state.tool == ToolKind.ERASER) { vm.setTool(ToolKind.ERASER) }
+                    ToolButton(AppIcons.Ruler, "Straight edge", state.ruler) { vm.toggleRuler() }
+                    DockDivider()
                 }
 
-                ToolSummary(state)
-
-                DockDivider()
-
-                palette.forEach { swatch ->
-                    ColorDot(
-                        argb = swatch.argb,
-                        name = swatch.name,
-                        selected = state.colorArgb == swatch.argb && state.tool != ToolKind.ERASER,
-                        onClick = {
-                            if (state.tool == ToolKind.ERASER) vm.setTool(ToolKind.PEN)
-                            vm.setColor(swatch.argb)
-                        },
-                    )
+                if (DockGroups.SIZE in groups) {
+                    if (state.tool == ToolKind.ERASER) {
+                        ToolSizes.eraser.forEachIndexed { index, radius ->
+                            SizeDot(
+                                diameter = (6 + index * 6).dp,
+                                selected = state.eraserIndex == index,
+                                description = "Eraser size ${ToolSizes.names[index]}",
+                                onClick = { vm.setEraserIndex(index) },
+                            )
+                        }
+                    } else {
+                        ToolSizes.pen.forEachIndexed { index, _ ->
+                            SizeDot(
+                                diameter = (6 + index * 5).dp,
+                                selected = state.strokeWidthOverride == null && state.sizeIndex == index,
+                                description = "${ToolSizes.names[index]} stroke",
+                                onClick = { vm.setSizeIndex(index) },
+                            )
+                        }
+                        ThicknessSlider(
+                            value = state.strokeWidth,
+                            range = StrokeRange.forTool(state.tool),
+                            onChange = vm::setStrokeWidth,
+                        )
+                    }
+                    ToolSummary(state)
+                    DockDivider()
                 }
-                CustomColorDot(
-                    argb = state.colorArgb,
-                    onClick = { colorPicker = true },
-                )
-                if (savedColors.isNotEmpty()) {
-                    savedColors.forEach { argb ->
+
+                if (DockGroups.COLOR in groups) {
+                    palette.forEach { swatch ->
                         ColorDot(
-                            argb = argb,
-                            name = "Saved",
-                            selected = state.colorArgb == argb && state.tool != ToolKind.ERASER,
+                            argb = swatch.argb,
+                            name = swatch.name,
+                            selected = state.colorArgb == swatch.argb && state.tool != ToolKind.ERASER,
                             onClick = {
                                 if (state.tool == ToolKind.ERASER) vm.setTool(ToolKind.PEN)
-                                vm.setColor(argb)
+                                vm.setColor(swatch.argb)
                             },
                         )
                     }
-                }
-
-                DockDivider()
-
-                GlyphButton(
-                    glyph = Glyph.UNDO,
-                    description = "Undo",
-                    onClick = vm::undo,
-                    enabled = state.canUndo,
-                    size = 42.dp,
-                )
-                GlyphButton(
-                    glyph = Glyph.REDO,
-                    description = "Redo",
-                    onClick = vm::redo,
-                    enabled = state.canRedo,
-                    size = 42.dp,
-                )
-
-                DockDivider()
-
-                GlyphButton(
-                    glyph = Glyph.IMAGE,
-                    description = "Insert image",
-                    onClick = { imagePicker.launch(arrayOf("image/*")) },
-                    enabled = state.page != null,
-                    size = 42.dp,
-                )
-                GlyphButton(
-                    glyph = Glyph.LINK,
-                    description = "Insert link",
-                    onClick = { linkDialog = true },
-                    enabled = state.page != null,
-                    size = 42.dp,
-                )
-                GlyphButton(
-                    glyph = Glyph.AUDIO,
-                    description = "Insert audio",
-                    onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                    enabled = state.page != null,
-                    size = 42.dp,
-                )
-                GlyphButton(
-                    glyph = Glyph.MIC,
-                    description = "Record voice note",
-                    onClick = {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO,
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            recordDialog = true
-                        } else {
-                            micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                    enabled = state.page != null,
-                    size = 42.dp,
-                )
-
-                DockDivider()
-
-                Box {
-                    GlyphButton(
-                        glyph = Glyph.EXPORT,
-                        description = "Export page",
-                        onClick = { exportMenu = true },
-                        enabled = state.page != null,
-                        size = 42.dp,
+                    CustomColorDot(
+                        argb = state.colorArgb,
+                        onClick = { colorPicker = true },
                     )
-                    DropdownMenu(
-                        expanded = exportMenu,
-                        onDismissRequest = { exportMenu = false },
-                        containerColor = Ink.Raised,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Ink.Hairline),
-                    ) {
-                        val title = state.page?.title ?: "page"
-                        DropdownMenuItem(
-                            text = { Text("Export PDF", color = Ink.Text) },
-                            onClick = {
-                                exportMenu = false
-                                pdfExport.launch(PageExporter.suggestedName(title, ExportFormat.PDF))
-                            },
+                    if (savedColors.isNotEmpty()) {
+                        savedColors.forEach { argb ->
+                            ColorDot(
+                                argb = argb,
+                                name = "Saved",
+                                selected = state.colorArgb == argb && state.tool != ToolKind.ERASER,
+                                onClick = {
+                                    if (state.tool == ToolKind.ERASER) vm.setTool(ToolKind.PEN)
+                                    vm.setColor(argb)
+                                },
+                            )
+                        }
+                    }
+                    DockDivider()
+                }
+
+                if (DockGroups.HISTORY in groups) {
+                    DockButton(
+                        icon = AppIcons.Undo,
+                        description = "Undo",
+                        onClick = vm::undo,
+                        enabled = state.canUndo,
+                    )
+                    DockButton(
+                        icon = AppIcons.Redo,
+                        description = "Redo",
+                        onClick = vm::redo,
+                        enabled = state.canRedo,
+                    )
+                    DockDivider()
+                }
+
+                if (DockGroups.MEDIA in groups) {
+                    DockButton(
+                        icon = AppIcons.Image,
+                        description = "Insert image",
+                        onClick = { imagePicker.launch(arrayOf("image/*")) },
+                        enabled = state.page != null,
+                    )
+                    DockButton(
+                        icon = AppIcons.Paste,
+                        description = "Paste image from clipboard",
+                        onClick = vm::pasteImageFromClipboard,
+                        enabled = state.page != null,
+                    )
+                    DockButton(
+                        icon = AppIcons.Link,
+                        description = "Insert link",
+                        onClick = { linkDialog = true },
+                        enabled = state.page != null,
+                    )
+                    DockButton(
+                        icon = AppIcons.Layers,
+                        description = "Insert audio",
+                        onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                        enabled = state.page != null,
+                    )
+                    DockButton(
+                        icon = AppIcons.Voice,
+                        description = "Record voice note",
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                recordDialog = true
+                            } else {
+                                micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        enabled = state.page != null,
+                    )
+                    DockDivider()
+                }
+
+                if (DockGroups.EXPORT in groups) {
+                    Box {
+                        DockButton(
+                            icon = AppIcons.Export,
+                            description = "Export page",
+                            onClick = { exportMenu = true },
+                            enabled = state.page != null,
                         )
-                        DropdownMenuItem(
-                            text = { Text("Export PNG", color = Ink.Text) },
-                            onClick = {
-                                exportMenu = false
-                                pngExport.launch(PageExporter.suggestedName(title, ExportFormat.PNG))
-                            },
-                        )
+                        DropdownMenu(
+                            expanded = exportMenu,
+                            onDismissRequest = { exportMenu = false },
+                            containerColor = Ink.Raised,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Ink.Hairline),
+                        ) {
+                            val title = state.page?.title ?: "page"
+                            DropdownMenuItem(
+                                text = { Text("Export PDF", color = Ink.Text) },
+                                onClick = {
+                                    exportMenu = false
+                                    pdfExport.launch(PageExporter.suggestedName(title, ExportFormat.PDF))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export PNG", color = Ink.Text) },
+                                onClick = {
+                                    exportMenu = false
+                                    pngExport.launch(PageExporter.suggestedName(title, ExportFormat.PNG))
+                                },
+                            )
+                        }
                     }
                 }
+
+                if (DockGroups.EXTRAS in groups) {
+                    DockDivider()
+                    DockButton(
+                        icon = AppIcons.Calculator,
+                        description = "Calculator",
+                        onClick = onOpenCalculator,
+                    )
+                    DockButton(
+                        icon = AppIcons.Assistant,
+                        description = "Assistant",
+                        onClick = onOpenAssistant,
+                    )
+                }
+
+                DockDivider()
+                DockButton(
+                    icon = if (state.uiPrefs.toolbarFloating) AppIcons.Dock else AppIcons.Drag,
+                    description = if (state.uiPrefs.toolbarFloating) {
+                        "Dock the floating toolbar"
+                    } else {
+                        "Float the toolbar"
+                    },
+                    onClick = vm::toggleFloatingToolbar,
+                    tint = if (state.uiPrefs.toolbarFloating) Ink.Violet else Ink.Muted,
+                )
             }
         }
     }
@@ -357,18 +398,48 @@ private fun ToolSummary(state: UiState) {
 
 @Composable
 private fun ToolButton(
-    glyph: Glyph,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    GlyphButton(
-        glyph = glyph,
+    DockButton(
+        icon = icon,
         description = label,
-        onClick = onClick,
         selected = selected,
-        size = 44.dp,
+        onClick = onClick,
     )
+}
+
+@Composable
+private fun DockButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    tint: Color = Ink.Muted,
+) {
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) Ink.VioletWash else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(
+            icon = icon,
+            description = null,
+            tint = when {
+                !enabled -> Ink.Faint.copy(alpha = 0.4f)
+                selected -> Ink.Violet
+                else -> tint
+            },
+            size = Metrics.IconDock,
+        )
+    }
 }
 
 @Composable
@@ -496,7 +567,7 @@ private fun CustomColorDot(argb: Int, onClick: () -> Unit) {
                 .background(Ink.Base.copy(alpha = 0.72f)),
             contentAlignment = Alignment.Center,
         ) {
-            GlyphIcon(Glyph.PLUS, Ink.Text, Modifier.size(8.dp))
+            AppIcon(AppIcons.Add, null, Ink.Text, size = 8.dp)
         }
     }
 }
@@ -782,7 +853,7 @@ private fun ColorPickerDialog(
                 Spacer(Modifier.height(4.dp))
                 if (alreadySaved) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GlyphIcon(Glyph.CHECK, Ink.Success, Modifier.size(14.dp))
+                        AppIcon(AppIcons.Check, null, Ink.Success, size = 14.dp)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "In the dock palette",
@@ -815,7 +886,7 @@ private fun ColorPickerDialog(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (keep) GlyphIcon(Glyph.CHECK, Ink.Violet, Modifier.size(12.dp))
+                            if (keep) AppIcon(AppIcons.Check, null, Ink.Violet, size = 12.dp)
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(

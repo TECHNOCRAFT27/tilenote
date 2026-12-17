@@ -36,8 +36,8 @@ background service, cloud upload, or a media dependency.
 
 - Voice notes survive a process kill because the file is local and the element is part of
   the versioned JSON; the schema stays at v1 thanks to the defaulted field.
-- No new runtime dependency, no network permission, and nothing is uploaded. The manifest
-  now declares only `RECORD_AUDIO`.
+- No new runtime dependency and no upload. The manifest declares `RECORD_AUDIO`; the
+  separate `INTERNET` permission was added later for the opt-in assistant (ADR 0012).
 - A recording that is stopped too quickly can fail inside `MediaRecorder.stop()`; the
   dialog catches that, deletes the unusable file, and asks for a longer take instead of
   crashing.

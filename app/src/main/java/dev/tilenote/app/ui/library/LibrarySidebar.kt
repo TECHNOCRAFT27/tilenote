@@ -1,6 +1,7 @@
 package dev.tilenote.app.ui.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +30,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,80 +38,121 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.tilenote.app.ui.UiState
 import dev.tilenote.app.ui.WorkspaceViewModel
-import dev.tilenote.app.ui.components.GlyphButton
-import dev.tilenote.app.ui.theme.Glyph
-import dev.tilenote.app.ui.theme.GlyphIcon
+import dev.tilenote.app.ui.theme.AppIcon
+import dev.tilenote.app.ui.theme.AppIcons
 import dev.tilenote.app.ui.theme.Ink
+import dev.tilenote.app.ui.theme.Metrics
 import dev.tilenote.core.document.model.Notebook
 import dev.tilenote.core.document.model.Page
 
 /**
- * The pages column. A notebook expands to show its pages; the split action opens a page
- * in a new tile without losing the current one.
+ * Redmi-style library column: clear folder navigation above a roomy searchable note list.
+ * Folders are derived from notebook subjects, so the document schema stays untouched.
  */
 @Composable
-fun PagesPanel(
+fun LibrarySidebar(
     state: UiState,
     vm: WorkspaceViewModel,
+    searchRequest: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val query = state.search.trim()
     val subject = state.selectedSubject
+    val groups = state.library.notebooks
+        .groupBy { it.subject.ifBlank { "Unfiled" } }
+        .toList()
+        .sortedBy { it.first.lowercase() }
     val notebooks = state.library.notebooks.filter { notebook ->
         (subject == null || notebook.folder == subject) && notebook.matches(query)
     }
     var rename by remember { mutableStateOf<RenameTarget?>(null) }
+    val searchFocus = remember { FocusRequester() }
 
-    Column(modifier.fillMaxHeight().background(Ink.Panel)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 18.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    LaunchedEffect(searchRequest) {
+        if (searchRequest > 0) runCatching { searchFocus.requestFocus() }
+    }
+
+    Column(
+        modifier
+            .fillMaxHeight()
+            .background(Ink.Panel),
+    ) {
+        SidebarLabel(
+            title = "Notes",
+            detail = "${state.library.notebooks.size} notebooks, ${state.library.pageCount} pages",
+            icon = AppIcons.NewFolder,
+            iconDescription = "New notebook",
+            onAction = vm::addNotebook,
+            accent = Ink.Violet,
+        )
+        LazyColumn(
+            Modifier.weight(0.30f),
+            contentPadding = PaddingValues(bottom = 6.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Pages",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Ink.Text,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = state.notebook?.let { "${it.title} · ${it.pages.size} pages" }
-                        ?: "${state.library.notebooks.size} notebooks",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ink.Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            item {
+                FolderRow(
+                    label = "All notes",
+                    count = state.library.notebooks.size,
+                    selected = subject == null,
+                    onClick = { vm.setSubject(null) },
                 )
             }
-            GlyphButton(
-                glyph = Glyph.NOTEBOOK,
-                description = "New notebook",
-                onClick = vm::addNotebook,
-                size = 36.dp,
-                tint = Ink.Muted,
-            )
-            GlyphButton(
-                glyph = Glyph.PAGE,
-                description = "New page",
-                onClick = vm::addPage,
-                enabled = state.notebook != null,
-                size = 36.dp,
-                tint = Ink.Violet,
-            )
+            groups.forEach { (name, books) ->
+                item(key = name) {
+                    FolderRow(
+                        label = name,
+                        count = books.size,
+                        selected = subject == name,
+                        onClick = { vm.setSubject(name) },
+                    )
+                }
+            }
+            if (groups.isEmpty()) {
+                item {
+                    Text(
+                        text = "No notebooks yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.Faint,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
-        SearchField(query = state.search, onChange = vm::setSearch)
-        Spacer(Modifier.height(10.dp))
+
         HorizontalDivider(color = Ink.Hairline)
+
+        SidebarLabel(
+            title = "Pages",
+            detail = state.notebook?.let { "${it.title} · ${it.pages.size} pages" }
+                ?: "${state.library.notebooks.size} notebooks",
+            icon = AppIcons.NewPage,
+            iconDescription = "New page",
+            onAction = vm::addPage,
+            accent = Ink.Violet,
+            actionEnabled = state.notebook != null,
+            topPadding = 12.dp,
+        )
+        SearchField(
+            query = state.search,
+            onChange = vm::setSearch,
+            modifier = Modifier.focusRequester(searchFocus),
+        )
+        Spacer(Modifier.height(8.dp))
 
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(vertical = 6.dp),
+            contentPadding = PaddingValues(vertical = 4.dp),
         ) {
             notebooks.forEach { notebook ->
                 item(key = "nb-${notebook.id}") {
@@ -136,7 +179,12 @@ fun PagesPanel(
                                 text = "No pages in this notebook yet.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Ink.Faint,
-                                modifier = Modifier.padding(start = 44.dp, end = 18.dp, top = 8.dp, bottom = 10.dp),
+                                modifier = Modifier.padding(
+                                    start = 40.dp,
+                                    end = 16.dp,
+                                    top = 6.dp,
+                                    bottom = 8.dp,
+                                ),
                             )
                         }
                     }
@@ -159,7 +207,7 @@ fun PagesPanel(
             }
             if (notebooks.isEmpty()) {
                 item {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp)) {
                         Text(
                             text = if (query.isBlank() && subject == null) {
                                 "No notebooks yet"
@@ -169,7 +217,7 @@ fun PagesPanel(
                             style = MaterialTheme.typography.titleMedium,
                             color = Ink.Text,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
                             text = if (query.isBlank() && subject == null) {
                                 "Create a notebook, then write on its pages."
@@ -179,8 +227,8 @@ fun PagesPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = Ink.Muted,
                         )
-                        Spacer(Modifier.height(14.dp))
                         if (query.isBlank() && subject == null) {
+                            Spacer(Modifier.height(10.dp))
                             TextButton(onClick = vm::addNotebook) {
                                 Text("New notebook", color = Ink.Violet)
                             }
@@ -191,28 +239,7 @@ fun PagesPanel(
         }
 
         HorizontalDivider(color = Ink.Hairline)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = if (state.notebook != null) {
-                    "Page ${state.pageIndex + 1} of ${state.notebook?.pages?.size ?: 0}"
-                } else {
-                    "No page open"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = Ink.Muted,
-            )
-            if (state.saveError != null) {
-                Text(
-                    text = "Save failed",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ink.Danger,
-                )
-            }
-        }
+        LocalFooter(state)
     }
 
     rename?.let { target ->
@@ -233,32 +260,127 @@ fun PagesPanel(
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+private fun SidebarLabel(
+    title: String,
+    detail: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconDescription: String,
+    onAction: () -> Unit,
+    accent: Color,
+    actionEnabled: Boolean = true,
+    topPadding: androidx.compose.ui.unit.Dp = 14.dp,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 6.dp, top = topPadding, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                color = Ink.Muted,
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.Faint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = onAction,
+            enabled = actionEnabled,
+            modifier = Modifier
+                .size(32.dp)
+                .semantics { contentDescription = iconDescription },
+        ) {
+            AppIcon(
+                icon = icon,
+                description = null,
+                tint = if (actionEnabled) accent else Ink.Faint,
+                size = 18.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Ink.VioletWash else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(
+            icon = if (label == "All notes") AppIcons.Notes else AppIcons.Folders,
+            description = null,
+            tint = if (selected) Ink.Violet else Ink.Muted,
+            size = 17.dp,
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) Ink.Text else Ink.Text.copy(alpha = 0.8f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) Ink.Violet else Ink.Faint,
+        )
+    }
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp),
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium,
+        textStyle = MaterialTheme.typography.bodySmall,
         keyboardOptions = KeyboardOptions.Default,
         placeholder = {
             Text(
-                text = "Search notebooks and pages",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Search notes",
+                style = MaterialTheme.typography.bodySmall,
                 color = Ink.Faint,
             )
         },
         leadingIcon = {
-            GlyphIcon(Glyph.SEARCH, Ink.Muted, Modifier.size(16.dp))
+            AppIcon(AppIcons.Search, null, Ink.Muted, size = 15.dp)
         },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onChange("") }, modifier = Modifier.size(40.dp)) {
-                    GlyphIcon(Glyph.CLOSE, Ink.Muted, Modifier.size(14.dp))
+                IconButton(onClick = { onChange("") }, modifier = Modifier.size(32.dp)) {
+                    AppIcon(AppIcons.Close, "Clear search", Ink.Muted, size = 13.dp)
                 }
             }
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Ink.Raised,
             unfocusedContainerColor = Ink.Raised,
@@ -283,24 +405,21 @@ private fun NotebookHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(if (selected) Ink.Raised else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onOpen),
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(start = 8.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .fillMaxHeight()
-                .background(if (selected) Ink.Violet else Color.Transparent),
-        )
-        Spacer(Modifier.width(11.dp))
-        GlyphIcon(
-            glyph = Glyph.NOTEBOOK,
+        AppIcon(
+            icon = AppIcons.Layers,
+            description = null,
             tint = if (selected) Ink.Violet else Ink.Muted,
-            modifier = Modifier.size(18.dp),
+            size = 17.dp,
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = notebook.title,
@@ -318,13 +437,14 @@ private fun NotebookHeader(
             )
         }
         Box {
-            GlyphButton(
-                glyph = Glyph.MORE,
-                description = "Notebook actions",
+            IconButton(
                 onClick = { menu = true },
-                size = 36.dp,
-                tint = Ink.Faint,
-            )
+                modifier = Modifier
+                    .size(30.dp)
+                    .semantics { contentDescription = "Notebook actions" },
+            ) {
+                AppIcon(AppIcons.More, null, Ink.Faint, size = 16.dp)
+            }
             DropdownMenu(
                 expanded = menu,
                 onDismissRequest = { menu = false },
@@ -341,7 +461,6 @@ private fun NotebookHeader(
                 )
             }
         }
-        Spacer(Modifier.width(4.dp))
     }
 }
 
@@ -358,46 +477,44 @@ private fun PageRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .padding(start = 21.dp, end = 8.dp, top = 1.dp, bottom = 1.dp)
+            .height(38.dp)
+            .clip(RoundedCornerShape(7.dp))
             .background(if (selected) Ink.VioletWash else Color.Transparent)
             .clickable(role = Role.Button, onClick = onOpen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .fillMaxHeight()
-                .background(if (selected) Ink.Violet else Color.Transparent),
-        )
         Text(
             text = number.coerceAtLeast(1).toString().padStart(2, '0'),
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) Ink.Violet else Ink.Faint,
-            modifier = Modifier.width(38.dp).padding(start = 12.dp),
+            modifier = Modifier.width(24.dp),
         )
         Text(
             text = page.title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = if (selected) Ink.Text else Ink.Text.copy(alpha = 0.78f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        GlyphButton(
-            glyph = Glyph.SPLIT,
-            description = "Open in a new panel",
+        IconButton(
             onClick = onSplit,
-            size = 32.dp,
-            tint = Ink.Faint,
-        )
+            modifier = Modifier
+                .size(28.dp)
+                .semantics { contentDescription = "Open in a new panel" },
+        ) {
+            AppIcon(AppIcons.Split, null, Ink.Faint, size = 14.dp)
+        }
         Box {
-            GlyphButton(
-                glyph = Glyph.MORE,
-                description = "Page actions",
+            IconButton(
                 onClick = { menu = true },
-                size = 32.dp,
-                tint = Ink.Faint,
-            )
+                modifier = Modifier
+                    .size(28.dp)
+                    .semantics { contentDescription = "Page actions" },
+            ) {
+                AppIcon(AppIcons.More, null, Ink.Faint, size = 14.dp)
+            }
             DropdownMenu(
                 expanded = menu,
                 onDismissRequest = { menu = false },
@@ -414,7 +531,37 @@ private fun PageRow(
                 )
             }
         }
-        Spacer(Modifier.width(4.dp))
+    }
+}
+
+@Composable
+private fun LocalFooter(state: UiState) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (state.saveError == null) Ink.Success else Ink.Danger),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = state.saveError ?: "Local files · no cloud",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (state.saveError == null) Ink.Muted else Ink.Danger,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (state.notebook != null) {
+            Text(
+                text = "${state.pageIndex + 1}/${state.notebook?.pages?.size ?: 0}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Ink.Faint,
+            )
+        }
     }
 }
 

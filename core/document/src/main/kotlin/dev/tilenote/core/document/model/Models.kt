@@ -43,16 +43,147 @@ data class Element(
     val target: String = "",
     /** Recorded voice-note length; 0 means unknown (imported audio or non-audio). */
     val durationMs: Long = 0L,
-)
+    /** Degrees clockwise, around the element centre. Images use this. */
+    val rotation: Float = 0f,
+    /** Crop as a fraction of the source image, 0..1, measured from each edge. */
+    val cropLeft: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropRight: Float = 0f,
+    val cropBottom: Float = 0f,
+    /** 0 = above the ink, 1 = beneath the ink so strokes draw over the media. */
+    val layer: Int = LAYER_OVER_INK,
+) {
+    companion object {
+        const val LAYER_OVER_INK = 0
+        const val LAYER_UNDER_INK = 1
+    }
+}
 
 object ElementKind {
     const val IMAGE = "image"
     const val LINK = "link"
     const val AUDIO = "audio"
+    const val TEXT = "text"
 
-    val all = listOf(IMAGE, LINK, AUDIO)
+    val all = listOf(IMAGE, LINK, AUDIO, TEXT)
 
     fun normalize(value: String): String = if (value in all) value else LINK
+}
+
+/** Legacy chassis selector, kept so older library files load and custom themes still work. */
+object ThemeMode {
+    const val DARK = "dark"
+    const val LIGHT = "light"
+    const val CUSTOM = "custom"
+
+    val all = listOf(DARK, LIGHT, CUSTOM)
+
+    fun normalize(value: String): String = if (value in all) value else DARK
+
+    fun label(value: String): String = when (normalize(value)) {
+        LIGHT -> "Light"
+        CUSTOM -> "Custom"
+        else -> "Dark"
+    }
+}
+
+/**
+ * Built-in appearance presets. Six dark themes carry their own chassis, accent and paper
+ * defaults; Light and Custom keep the previous free-form colour pickers. The ids are
+ * persisted, so they must stay stable.
+ */
+object ThemePreset {
+    const val PURE_BLACK = "pure_black"
+    const val ANIME = "anime"
+    const val TOKYO_NIGHT = "tokyo_night"
+    const val HIPHOP = "hiphop"
+    const val GAMING = "gaming"
+    const val COSMIC_PURPLE = "cosmic_purple"
+    const val LIGHT = "light"
+    const val CUSTOM = "custom"
+
+    val dark = listOf(PURE_BLACK, ANIME, TOKYO_NIGHT, HIPHOP, GAMING, COSMIC_PURPLE)
+    val all = dark + listOf(LIGHT, CUSTOM)
+
+    fun normalize(value: String): String = if (value in all) value else PURE_BLACK
+
+    fun label(value: String): String = when (normalize(value)) {
+        ANIME -> "Anime Night"
+        TOKYO_NIGHT -> "Tokyo Night"
+        HIPHOP -> "Hip-Hop"
+        GAMING -> "Cyber Gaming"
+        COSMIC_PURPLE -> "Cosmic Purple"
+        LIGHT -> "Light"
+        CUSTOM -> "Custom"
+        else -> "Pure Black"
+    }
+
+    /** The soft accent each preset starts with; Settings can still override it. */
+    fun accent(value: String): Int = when (normalize(value)) {
+        ANIME -> 0xFFFF6B9D.toInt()
+        TOKYO_NIGHT -> 0xFF7AA2F7.toInt()
+        HIPHOP -> 0xFFF59E0B.toInt()
+        GAMING -> 0xFF10B981.toInt()
+        COSMIC_PURPLE -> 0xFF8B5CF6.toInt()
+        LIGHT -> 0xFFFFB900.toInt()
+        CUSTOM -> 0xFFA08CFF.toInt()
+        else -> 0xFF7B8CFF.toInt()
+    }
+
+    fun page(value: String): Int = when (normalize(value)) {
+        ANIME -> 0xFF131629.toInt()
+        TOKYO_NIGHT -> 0xFF1F2335.toInt()
+        HIPHOP -> 0xFF141417.toInt()
+        GAMING -> 0xFF11141D.toInt()
+        COSMIC_PURPLE -> 0xFF130F26.toInt()
+        LIGHT -> 0xFFFFFFFF.toInt()
+        CUSTOM -> 0xFFF4EFE3.toInt()
+        else -> 0xFF121215.toInt()
+    }
+
+    fun isDark(value: String): Boolean = normalize(value) != LIGHT
+}
+
+@Serializable
+data class SavedTheme(
+    val id: String,
+    val name: String,
+    val mode: String = ThemeMode.LIGHT,
+    val preset: String = ThemePreset.LIGHT,
+    val accentArgb: Int = DEFAULT_ACCENT,
+    val toolbarArgb: Int? = null,
+    val pageArgb: Int = DEFAULT_PAGE,
+) {
+    companion object {
+        const val DEFAULT_ACCENT = 0xFFFFB900.toInt()
+        const val DEFAULT_PAGE = 0xFFFFFFFF.toInt()
+    }
+}
+
+/**
+ * Appearance settings. Redmi-style light is the first-launch chassis and palette, while the accent,
+ * toolbar and page colours remain independent so a custom theme can mix them. `mode` is
+ * retained for older files and mirrors Light/Custom. Saved themes are named copies of
+ * these values; nothing here leaves the library file.
+ */
+@Serializable
+data class ThemeSettings(
+    val mode: String = ThemeMode.LIGHT,
+    val preset: String = ThemePreset.LIGHT,
+    val accentArgb: Int = ThemePreset.accent(ThemePreset.LIGHT),
+    val toolbarArgb: Int? = null,
+    val pageArgb: Int = ThemePreset.page(ThemePreset.LIGHT),
+    val saved: List<SavedTheme> = emptyList(),
+) {
+    /** The single value the palette resolver and Settings selector agree on. */
+    val selectedPreset: String
+        get() = when (ThemeMode.normalize(mode)) {
+            ThemeMode.LIGHT -> ThemePreset.LIGHT
+            ThemeMode.CUSTOM -> ThemePreset.CUSTOM
+            else -> ThemePreset.normalize(preset)
+        }
+
+    val key: String get() = "$mode|$preset|$accentArgb|$toolbarArgb|$pageArgb"
 }
 
 @Serializable
@@ -100,7 +231,38 @@ object CanvasZoom {
 data class UiPrefs(
     val foldersVisible: Boolean = true,
     val pagesVisible: Boolean = true,
+    /** Floating tool dock, its position as a fraction of the workspace, and its groups. */
+    val toolbarFloating: Boolean = false,
+    val toolbarX: Float = 0.55f,
+    val toolbarY: Float = 0.82f,
+    val toolbarGroups: List<String> = DockGroups.all,
 )
+
+/** Toggleable sections of the tool dock; persisted so a slimmed dock survives a launch. */
+object DockGroups {
+    const val TOOLS = "tools"
+    const val SIZE = "size"
+    const val COLOR = "color"
+    const val HISTORY = "history"
+    const val MEDIA = "media"
+    const val EXPORT = "export"
+    const val EXTRAS = "extras"
+
+    val all = listOf(TOOLS, SIZE, COLOR, HISTORY, MEDIA, EXPORT, EXTRAS)
+
+    val labels = mapOf(
+        TOOLS to "Drawing tools",
+        SIZE to "Stroke size",
+        COLOR to "Ink colours",
+        HISTORY to "Undo and redo",
+        MEDIA to "Media and voice",
+        EXPORT to "Export",
+        EXTRAS to "Calculator and assistant",
+    )
+
+    fun normalize(values: List<String>): List<String> =
+        values.filter { it in all }.distinct().ifEmpty { all }
+}
 
 @Serializable
 data class AppSettings(
@@ -108,6 +270,7 @@ data class AppSettings(
     /** Custom ink colours the user chose to keep, oldest first. */
     val savedColors: List<Int> = emptyList(),
     val ui: UiPrefs = UiPrefs(),
+    val theme: ThemeSettings = ThemeSettings(),
 )
 
 @Serializable

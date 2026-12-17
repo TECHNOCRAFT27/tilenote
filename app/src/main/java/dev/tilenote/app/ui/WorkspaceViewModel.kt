@@ -1,6 +1,8 @@
 package dev.tilenote.app.ui
 
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -13,10 +15,13 @@ import androidx.lifecycle.ViewModelProvider
 import dev.tilenote.app.export.ExportFormat
 import dev.tilenote.app.export.PageExporter
 import dev.tilenote.app.ui.media.readAudioDurationMs
+import dev.tilenote.core.document.calc.SmartCalc
 import dev.tilenote.core.document.edit.UndoRedo
 import dev.tilenote.core.document.layout.TileLayout
 import dev.tilenote.core.document.layout.TileMode
 import dev.tilenote.core.document.model.CanvasZoom
+import dev.tilenote.core.document.model.AppSettings
+import dev.tilenote.core.document.model.DockGroups
 import dev.tilenote.core.document.model.Element
 import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.Library
@@ -25,7 +30,11 @@ import dev.tilenote.core.document.model.PAGE_HEIGHT
 import dev.tilenote.core.document.model.PAGE_WIDTH
 import dev.tilenote.core.document.model.Page
 import dev.tilenote.core.document.model.PaperStyle
+import dev.tilenote.core.document.model.SavedTheme
 import dev.tilenote.core.document.model.Stroke
+import dev.tilenote.core.document.model.ThemeMode
+import dev.tilenote.core.document.model.ThemePreset
+import dev.tilenote.core.document.model.ThemeSettings
 import dev.tilenote.core.document.model.ToolKind
 import dev.tilenote.core.document.model.ToolSizes
 import dev.tilenote.core.document.store.LibraryStore
@@ -43,6 +52,7 @@ object InkArgb {
     data class Swatch(val argb: Int, val name: String)
 
     const val GRAPHITE = 0xFF232A3A.toInt()
+    const val PAPER_INK = 0xFFE9ECF4.toInt()
 
     val pen = listOf(
         Swatch(GRAPHITE, "Graphite"),
@@ -53,7 +63,17 @@ object InkArgb {
         Swatch(0xFFB7791F.toInt(), "Ochre"),
         Swatch(0xFFC2544D.toInt(), "Coral"),
         Swatch(0xFFB23A6B.toInt(), "Rose"),
+        Swatch(PAPER_INK, "Paper"),
     )
+
+    /** Dark paper needs light ink to stay legible; warm paper keeps graphite. */
+    fun defaultFor(paperArgb: Int): Int {
+        val r = (paperArgb shr 16) and 0xFF
+        val g = (paperArgb shr 8) and 0xFF
+        val b = paperArgb and 0xFF
+        val luminance = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+        return if (luminance < 0.45f) PAPER_INK else GRAPHITE
+    }
 
     val highlighter = listOf(
         Swatch(0xFFF2D45C.toInt(), "Yellow"),
@@ -111,6 +131,7 @@ data class UiState(
     val pagesVisible: Boolean = true,
     val compactOpen: Boolean = false,
     val focus: Boolean = false,
+    val ruler: Boolean = false,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val storePath: String = "",
@@ -143,6 +164,9 @@ data class UiState(
 
     val effectiveTileMode: TileMode
         get() = TileLayout.resolve(panels.size, tileMode)
+
+    val uiPrefs get() = library.settings.ui
+    val theme get() = library.settings.theme
 
     val strokeWidth: Float
         get() = strokeWidthOverride ?: ToolSizes.width(tool, sizeIndex)
@@ -191,6 +215,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             ),
             panels = listOfNotNull(panel),
             focusedPanelId = panel?.id,
+            colorArgb = InkArgb.defaultFor(loaded.settings.theme.pageArgb),
             foldersVisible = loaded.settings.ui.foldersVisible,
             pagesVisible = loaded.settings.ui.pagesVisible,
         ).withFlags()
@@ -349,6 +374,26 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    /** One remembered switch for the unified library sidebar. */
+    fun toggleSidebar() {
+        val show = !(_state.value.foldersVisible && _state.value.pagesVisible)
+        _state.update { st ->
+            st.copy(
+                foldersVisible = show,
+                pagesVisible = show,
+                library = st.library.copy(
+                    settings = st.library.settings.copy(
+                        ui = st.library.settings.ui.copy(
+                            foldersVisible = show,
+                            pagesVisible = show,
+                        ),
+                    ),
+                ),
+            )
+        }
+        persist()
+    }
+
     fun leaveCompactWorkspace() = _state.update { it.copy(compactOpen = false) }
 
     fun setSearch(query: String) = _state.update { it.copy(search = query) }
@@ -358,8 +403,15 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     // --- tools ----------------------------------------------------------------------
 
     fun setTool(tool: ToolKind) = _state.update {
-        it.copy(tool = tool, strokeWidthOverride = if (tool == it.tool) it.strokeWidthOverride else null)
+        it.copy(
+            tool = tool,
+            strokeWidthOverride = if (tool == it.tool) it.strokeWidthOverride else null,
+            ruler = if (tool == ToolKind.ERASER) false else it.ruler,
+        )
     }
+
+    /** Straight-edge mode: freehand input is snapped to the gesture's start and end. */
+    fun toggleRuler() = _state.update { it.copy(ruler = !it.ruler) }
 
     fun setColor(argb: Int) = _state.update { it.copy(colorArgb = argb) }
 
@@ -456,6 +508,129 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(library = it.library.copy(settings = it.library.settings.copy(paperStyle = normalized)))
         }
         persist()
+    }
+
+    // --- appearance -----------------------------------------------------------------
+
+    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        _state.update { current ->
+            current.copy(
+                library = current.library.copy(settings = transform(current.library.settings)),
+            )
+        }
+        persist()
+    }
+
+    private fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
+        updateSettings { it.copy(theme = transform(it.theme)) }
+    }
+
+    fun setThemeMode(mode: String) {
+        when (ThemeMode.normalize(mode)) {
+            ThemeMode.LIGHT -> selectThemePreset(ThemePreset.LIGHT)
+            ThemeMode.CUSTOM -> selectThemePreset(ThemePreset.CUSTOM)
+            else -> selectThemePreset(ThemePreset.PURE_BLACK)
+        }
+    }
+
+    /** Apply one built-in preset, including its default accent and paper stock. */
+    fun selectThemePreset(preset: String) {
+        val normalized = ThemePreset.normalize(preset)
+        val mode = when (normalized) {
+            ThemePreset.LIGHT -> ThemeMode.LIGHT
+            ThemePreset.CUSTOM -> ThemeMode.CUSTOM
+            else -> ThemeMode.DARK
+        }
+        updateTheme {
+            it.copy(
+                mode = mode,
+                preset = normalized,
+                accentArgb = ThemePreset.accent(normalized),
+                pageArgb = ThemePreset.page(normalized),
+                toolbarArgb = if (normalized == ThemePreset.CUSTOM) it.toolbarArgb else null,
+            )
+        }
+        val ink = InkArgb.defaultFor(ThemePreset.page(normalized))
+        _state.update { current ->
+            if (current.colorArgb == InkArgb.GRAPHITE || current.colorArgb == InkArgb.PAPER_INK) {
+                current.copy(colorArgb = ink)
+            } else {
+                current
+            }
+        }
+    }
+
+    fun setAccent(argb: Int) = updateTheme { it.copy(accentArgb = argb) }
+
+    fun setToolbarColor(argb: Int?) = updateTheme { it.copy(toolbarArgb = argb) }
+
+    fun setPageColor(argb: Int) = updateTheme { it.copy(pageArgb = argb) }
+
+    fun saveTheme(name: String) {
+        val clean = name.trim().ifBlank { "My theme" }.take(40)
+        val theme = _state.value.theme
+        val saved = SavedTheme(
+            id = UUID.randomUUID().toString(),
+            name = clean,
+            mode = theme.mode,
+            preset = theme.preset,
+            accentArgb = theme.accentArgb,
+            toolbarArgb = theme.toolbarArgb,
+            pageArgb = theme.pageArgb,
+        )
+        updateTheme { it.copy(saved = (it.saved + saved).takeLast(12)) }
+        notify("Saved the theme “$clean”.")
+    }
+
+    fun applyTheme(id: String) {
+        val saved = _state.value.theme.saved.firstOrNull { it.id == id } ?: return
+        updateTheme {
+            it.copy(
+                mode = saved.mode,
+                preset = saved.preset,
+                accentArgb = saved.accentArgb,
+                toolbarArgb = saved.toolbarArgb,
+                pageArgb = saved.pageArgb,
+            )
+        }
+        notify("Applied “${saved.name}”.")
+    }
+
+    fun deleteTheme(id: String) =
+        updateTheme { it.copy(saved = it.saved.filterNot { theme -> theme.id == id }) }
+
+    // --- floating tool dock ---------------------------------------------------------
+
+    fun toggleFloatingToolbar() {
+        updateSettings { settings ->
+            settings.copy(
+                ui = settings.ui.copy(toolbarFloating = !settings.ui.toolbarFloating),
+            )
+        }
+    }
+
+    fun moveToolbar(x: Float, y: Float) {
+        updateSettings { settings ->
+            settings.copy(
+                ui = settings.ui.copy(
+                    toolbarX = x.coerceIn(0f, 1f),
+                    toolbarY = y.coerceIn(0f, 1f),
+                ),
+            )
+        }
+    }
+
+    fun toggleToolbarGroup(group: String) {
+        val current = _state.value.uiPrefs.toolbarGroups
+        if (group in current && current.size == 1) {
+            notify("Keep at least one dock section, or float the dock instead.")
+            return
+        }
+        updateSettings { settings ->
+            val active = settings.ui.toolbarGroups
+            val next = if (group in active) active - group else active + group
+            settings.copy(ui = settings.ui.copy(toolbarGroups = DockGroups.normalize(next)))
+        }
     }
 
     // --- editing ---------------------------------------------------------------------
@@ -638,9 +813,171 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeElement(elementId: String) {
         val panel = _state.value.focusedPanel ?: return
-        updatePage(panel.notebookId, panel.pageId, record = true) { page ->
+        removeElement(panel.notebookId, panel.pageId, elementId)
+    }
+
+    fun removeElement(notebookId: String, pageId: String, elementId: String) {
+        updatePage(notebookId, pageId, record = true) { page ->
             page.copy(elements = page.elements.filterNot { it.id == elementId })
         }
+    }
+
+    /** Snapshot the page once before a continuous drag, then update without recording. */
+    fun recordElementHistory(notebookId: String, pageId: String) {
+        val panel = _state.value.panels.firstOrNull {
+            it.notebookId == notebookId && it.pageId == pageId
+        } ?: return
+        val page = _state.value.library.notebooks.firstOrNull { it.id == notebookId }
+            ?.pages?.firstOrNull { it.id == pageId } ?: return
+        histories.getOrPut(panel.id) { UndoRedo() }
+            .record(PanelContent(page.strokes, page.elements))
+        _state.update { it.withFlags() }
+    }
+
+    fun updateElement(
+        notebookId: String,
+        pageId: String,
+        elementId: String,
+        record: Boolean = true,
+        transform: (Element) -> Element,
+    ) {
+        updatePage(notebookId, pageId, record = record) { page ->
+            page.copy(
+                elements = page.elements.map {
+                    if (it.id == elementId) transform(it) else it
+                },
+            )
+        }
+    }
+
+    fun moveElement(
+        notebookId: String,
+        pageId: String,
+        elementId: String,
+        x: Float,
+        y: Float,
+        record: Boolean = false,
+    ) = updateElement(notebookId, pageId, elementId, record) { element ->
+        element.copy(
+            x = x.coerceIn(0f, (PAGE_WIDTH - element.width).coerceAtLeast(0f)),
+            y = y.coerceIn(0f, (PAGE_HEIGHT - element.height).coerceAtLeast(0f)),
+        )
+    }
+
+    fun resizeElement(
+        notebookId: String,
+        pageId: String,
+        elementId: String,
+        width: Float,
+        height: Float,
+        record: Boolean = false,
+    ) = updateElement(notebookId, pageId, elementId, record) { element ->
+        val w = width.coerceIn(90f, PAGE_WIDTH - element.x)
+        val h = height.coerceIn(60f, PAGE_HEIGHT - element.y)
+        element.copy(width = w, height = h)
+    }
+
+    fun rotateElement(
+        notebookId: String,
+        pageId: String,
+        elementId: String,
+        rotation: Float,
+        record: Boolean = true,
+    ) = updateElement(notebookId, pageId, elementId, record) { element ->
+        element.copy(rotation = ((rotation % 360f) + 360f) % 360f)
+    }
+
+    fun cropImage(
+        notebookId: String,
+        pageId: String,
+        elementId: String,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        record: Boolean = false,
+    ) = updateElement(notebookId, pageId, elementId, record) { element ->
+        val l = left.coerceIn(0f, 0.9f)
+        val t = top.coerceIn(0f, 0.9f)
+        element.copy(
+            cropLeft = l,
+            cropTop = t,
+            cropRight = right.coerceIn(0f, 0.9f - l),
+            cropBottom = bottom.coerceIn(0f, 0.9f - t),
+        )
+    }
+
+    fun setImageLayer(
+        notebookId: String,
+        pageId: String,
+        elementId: String,
+        underInk: Boolean,
+    ) = updateElement(notebookId, pageId, elementId, record = true) { element ->
+        element.copy(
+            layer = if (underInk) Element.LAYER_UNDER_INK else Element.LAYER_OVER_INK,
+        )
+    }
+
+    /** Attach a calculator result as a small text card on the focused page. */
+    fun addTextNote(expression: String, result: String) {
+        val panel = _state.value.focusedPanel ?: run {
+            notify("Open a page before inserting a result.")
+            return
+        }
+        addElementTo(
+            panel.notebookId,
+            panel.pageId,
+            ElementKind.TEXT,
+            "$expression = $result".take(160),
+            result,
+            460f,
+            96f,
+        )
+        notify("Inserted the result on this page.")
+    }
+
+    /** Attach an assistant answer as a text card on the focused page. */
+    fun addAssistantNote(answer: String) {
+        val panel = _state.value.focusedPanel ?: run {
+            notify("Open a page before inserting an answer.")
+            return
+        }
+        val body = answer.trim().take(400)
+        addElementTo(
+            panel.notebookId,
+            panel.pageId,
+            ElementKind.TEXT,
+            body.take(160),
+            body,
+            520f,
+            112f,
+        )
+        notify("Inserted the assistant answer on this page.")
+    }
+
+    /** Paste an image from the system clipboard, falling back to a clear message. */
+    fun pasteImageFromClipboard() {
+        val app = getApplication<Application>()
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = clipboard?.primaryClip
+        if (clip == null) {
+            notify("The clipboard is empty.")
+            return
+        }
+        var found: Uri? = null
+        for (index in 0 until clip.itemCount) {
+            val uri = clip.getItemAt(index).uri
+            if (uri != null) {
+                found = uri
+                break
+            }
+        }
+        val uri = found
+        if (uri == null) {
+            notify("The clipboard does not contain an image file.")
+            return
+        }
+        importMedia(uri, ElementKind.IMAGE)
     }
 
     /**

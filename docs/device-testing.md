@@ -71,7 +71,7 @@ If HyperOS refuses the install, the CLI prints the device message verbatim. Comm
 
 ## 4. Manual checks on the device
 
-These are the M1 acceptance checks. Record pass/fail, do not assume.
+These are the M2 acceptance checks. Record pass/fail, do not assume.
 
 **First launch and library**
 
@@ -154,11 +154,57 @@ These are the M1 acceptance checks. Record pass/fail, do not assume.
       file. Cancelling keeps both.
 - [ ] Force-stop and relaunch: the saved voice note is still on the page and still plays.
 - [ ] Export PDF and PNG, save to Downloads, open both files: ink and guides match the
-      page, images appear, link/audio chips appear.
+      page, images appear (with rotation, crop, and layer respected), and link/audio/text
+      chips appear.
 - [ ] Force-stop the app from Settings, reopen: pages, strokes, media, and last page
       survive.
-- [ ] Airplane mode: everything except opening an external link still works.
+- [ ] Airplane mode: drawing, media, calculator, on-device assistant, and export still
+      work; opening an external link or asking a configured model shows a clear error.
 - [ ] Settings → Clear library removes all notebooks and imported media.
+
+**Appearance and dock**
+
+- [ ] Settings → Appearance switches Dark / Light / Custom immediately; changing the
+      accent recolours buttons, selection, and the tab strip without a restart.
+- [ ] Toolbar and Page colour presets apply immediately; a dark page keeps dot/rule guides
+      visible, and the paper in the canvas matches the exported PNG/PDF.
+- [ ] Save two named themes, change the colours, then Apply each saved theme: all four
+      values return, the list survives a force-stop, and Delete removes only that theme.
+- [ ] Dock → Floating toolbar detaches the dock; the handle drags it, every control still
+      works, and the position is restored after a force-stop and after rotation.
+- [ ] Toggling dock sections hides only those controls; the dock still scrolls; unchecking
+      the last remaining section is refused with a message instead of silently re-enabling
+      everything.
+- [ ] Dock → **Dock** (or the button at the end of the floating dock) returns it to the
+      bottom edge.
+
+**Images, calculator, assistant**
+
+- [ ] Insert image and **Paste image from clipboard**: both add a photo; the clipboard
+      button explains an empty or non-image clipboard instead of crashing.
+- [ ] Tap a photo, drag it, and use the corner handle to resize; it stays rectangular and
+      on the page.
+- [ ] Tap the edit badge: rotation slider and ±90°/Reset work, crop sliders cut the visible
+      image without stretching it, aspect buttons resize it, and **Draw over the image**
+      moves it beneath the ink.
+- [ ] With the photo beneath the ink, the small layers badge selects it; moving, resizing,
+      editing, and the check badge work; drawing across the photo leaves ink over it
+      (not a blocked stripe).
+- [ ] Reset all in the image editor restores rotation, crop, and layer; undo after a whole
+      editing session steps back once, not once per slider tick.
+- [ ] Export a page with a rotated/cropped image and an under-ink image: the PNG/PDF match
+      the screen.
+- [ ] Calculator evaluates `12*(3+4)`, `240*15%`, `2^4`, and `sqrt(9)`; malformed input
+      shows a message, not a crash. **Insert on page** adds a readable text card that
+      survives relaunch and undoes in one step.
+- [ ] With no assistant endpoint configured, the Assistant dialog says **On-device only**
+      and answers "summary", "outline", "date", and "calc 8*7" without a network request.
+- [ ] Saving an `http://` endpoint leaves the assistant unconfigured with an explanation;
+      an `https://` endpoint plus key reports **Configured** and never displays the key.
+- [ ] **Ask model** with a configured endpoint returns an answer or a readable HTTP error;
+      **On device** still works, and **Remove key** returns to the unconfigured state.
+- [ ] Airplane mode with a configured endpoint fails gracefully; the local answers still
+      work.
 
 ## 5. Logs
 

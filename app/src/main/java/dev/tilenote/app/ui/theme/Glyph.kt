@@ -27,6 +27,7 @@ enum class Glyph {
     MIC,
     NOTEBOOK, PAGE, FOLDER, SEARCH, LIBRARY, SETTINGS,
     ZOOM_IN, ZOOM_OUT, RESET,
+    ROTATE, CROP, LAYERS, DRAG, CALC, ASSISTANT, DOCK, PASTE,
 }
 
 @Composable
@@ -220,6 +221,73 @@ fun GlyphIcon(
                     drawPath(Path().apply {
                         moveTo(16.3f, 3.6f); lineTo(20.4f, 5.6f); lineTo(18.2f, 9.4f)
                     }, tint, style = stroke)
+                }
+                Glyph.ROTATE -> {
+                    drawArc(
+                        color = tint,
+                        startAngle = 90f,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        topLeft = Offset(5f, 5f),
+                        size = Size(14f, 14f),
+                        style = stroke,
+                    )
+                    drawPath(Path().apply {
+                        moveTo(17.5f, 3.4f); lineTo(21f, 6.4f); lineTo(17f, 8.2f)
+                    }, tint, style = stroke)
+                }
+                Glyph.CROP -> {
+                    drawPath(Path().apply {
+                        moveTo(7f, 3f); lineTo(7f, 17f); lineTo(21f, 17f)
+                    }, tint, style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(17f, 21f); lineTo(17f, 7f); lineTo(3f, 7f)
+                    }, tint, style = stroke)
+                }
+                Glyph.LAYERS -> {
+                    drawPath(Path().apply {
+                        moveTo(12f, 3.5f); lineTo(21f, 8.5f); lineTo(12f, 13.5f)
+                        lineTo(3f, 8.5f); close()
+                    }, tint, style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(4f, 12.5f); lineTo(12f, 16.8f); lineTo(20f, 12.5f)
+                    }, tint, style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(4f, 16.5f); lineTo(12f, 20.8f); lineTo(20f, 16.5f)
+                    }, tint, style = stroke)
+                }
+                Glyph.DRAG -> {
+                    drawLine(tint, Offset(5f, 9f), Offset(19f, 9f), stroke.width, StrokeCap.Round)
+                    drawLine(tint, Offset(5f, 15f), Offset(19f, 15f), stroke.width, StrokeCap.Round)
+                }
+                Glyph.CALC -> {
+                    drawRoundRect(tint, Offset(4.5f, 2.5f), Size(15f, 19f), CornerRadius(2.5f), style = stroke)
+                    drawLine(tint, Offset(7.5f, 7f), Offset(16.5f, 7f), stroke.width, StrokeCap.Round)
+                    listOf(8f, 12f, 16f).forEach { x ->
+                        drawCircle(tint, 1.1f, Offset(x, 12f))
+                        drawCircle(tint, 1.1f, Offset(x, 17f))
+                    }
+                }
+                Glyph.ASSISTANT -> {
+                    drawRoundRect(tint, Offset(4f, 7f), Size(16f, 12f), CornerRadius(3.5f), style = stroke)
+                    drawLine(tint, Offset(12f, 7f), Offset(12f, 3.5f), stroke.width, StrokeCap.Round)
+                    drawCircle(tint, 1.6f, Offset(12f, 3f))
+                    drawCircle(tint, 1.2f, Offset(9f, 12.5f))
+                    drawCircle(tint, 1.2f, Offset(15f, 12.5f))
+                    drawLine(tint, Offset(9.5f, 16f), Offset(14.5f, 16f), stroke.width, StrokeCap.Round)
+                }
+                Glyph.DOCK -> {
+                    drawRoundRect(tint, Offset(3f, 6f), Size(18f, 12f), CornerRadius(2f), style = stroke)
+                    drawLine(tint, Offset(3f, 10f), Offset(21f, 10f), stroke.width, StrokeCap.Round)
+                    drawCircle(tint, 1.1f, Offset(7f, 14f))
+                    drawCircle(tint, 1.1f, Offset(12f, 14f))
+                    drawCircle(tint, 1.1f, Offset(17f, 14f))
+                }
+                Glyph.PASTE -> {
+                    drawRoundRect(tint, Offset(5f, 4f), Size(14f, 17f), CornerRadius(2f), style = stroke)
+                    drawRoundRect(tint, Offset(8.5f, 2.5f), Size(7f, 4f), CornerRadius(1.5f), style = stroke)
+                    drawLine(tint, Offset(8f, 10f), Offset(16f, 10f), stroke.width, StrokeCap.Round)
+                    drawLine(tint, Offset(8f, 14f), Offset(16f, 14f), stroke.width, StrokeCap.Round)
                 }
             }
         }

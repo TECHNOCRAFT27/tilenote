@@ -1,5 +1,6 @@
 package dev.tilenote.core.document
 
+import dev.tilenote.core.document.calc.SmartCalc
 import dev.tilenote.core.document.codec.LibraryCodec
 import dev.tilenote.core.document.edit.UndoRedo
 import dev.tilenote.core.document.edit.eraseHits
@@ -7,6 +8,7 @@ import dev.tilenote.core.document.layout.TileLayout
 import dev.tilenote.core.document.layout.TileMode
 import dev.tilenote.core.document.model.AppSettings
 import dev.tilenote.core.document.model.CanvasZoom
+import dev.tilenote.core.document.model.DockGroups
 import dev.tilenote.core.document.model.Element
 import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.LIBRARY_SCHEMA
@@ -15,7 +17,10 @@ import dev.tilenote.core.document.model.Notebook
 import dev.tilenote.core.document.model.Page
 import dev.tilenote.core.document.model.PaperStyle
 import dev.tilenote.core.document.model.Pt
+import dev.tilenote.core.document.model.SavedTheme
 import dev.tilenote.core.document.model.Stroke
+import dev.tilenote.core.document.model.ThemeMode
+import dev.tilenote.core.document.model.ThemeSettings
 import dev.tilenote.core.document.model.ToolId
 import dev.tilenote.core.document.model.UiPrefs
 import dev.tilenote.core.document.store.LibraryStore
@@ -122,7 +127,14 @@ class CoreTest {
 
     @Test
     fun `ui preferences round trip and legacy files use defaults`() {
-        val prefs = UiPrefs(foldersVisible = false, pagesVisible = false)
+        val prefs = UiPrefs(
+            foldersVisible = false,
+            pagesVisible = false,
+            toolbarFloating = true,
+            toolbarX = 0.2f,
+            toolbarY = 0.7f,
+            toolbarGroups = listOf(DockGroups.TOOLS, DockGroups.COLOR, DockGroups.EXTRAS),
+        )
         val library = Library(settings = AppSettings(ui = prefs))
         val decoded = LibraryCodec.decode(LibraryCodec.encode(library))
         assertEquals(prefs, decoded.settings.ui)
@@ -288,6 +300,120 @@ class CoreTest {
         assertEquals(0.4f, tiles[0].right.let { 1f - it }, 0.0001f)
         assertEquals(0f, tiles[1].top, 0.0001f)
         assertEquals(1f, tiles[3].bottom, 0.0001f)
+    }
+
+    // --- themes, dock and calculator -------------------------------------------------
+
+    @Test
+    fun `theme settings round trip and legacy files start in light mode`() {
+        val workspace = ThemeSettings(
+            mode = ThemeMode.LIGHT,
+            accentArgb = 0xFF3B5BDB.toInt(),
+            toolbarArgb = 0xFFF5F1E6.toInt(),
+            pageArgb = 0xFFE8F1EC.toInt(),
+            saved = listOf(
+                SavedTheme(
+                    id = "t1",
+                    name = "Paper",
+                    mode = ThemeMode.CUSTOM,
+                    accentArgb = 0xFFB7791F.toInt(),
+                    toolbarArgb = 0xFF2E2A22.toInt(),
+                    pageArgb = 0xFFF1E9D6.toInt(),
+                ),
+            ),
+        )
+        val decoded = LibraryCodec.decode(
+            LibraryCodec.encode(Library(settings = AppSettings(theme = workspace))),
+        )
+        assertEquals(workspace, decoded.settings.theme)
+
+        val legacy = """{ "schemaVersion": 1, "notebooks": [] }"""
+        assertEquals(ThemeSettings(), LibraryCodec.decode(legacy).settings.theme)
+        assertEquals(ThemeMode.LIGHT, ThemeSettings().mode)
+    }
+
+    @Test
+    fun `unknown theme modes fall back to dark`() {
+        assertEquals(ThemeMode.DARK, ThemeMode.normalize(""))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.normalize("light"))
+        assertEquals(ThemeMode.CUSTOM, ThemeMode.normalize("custom"))
+        assertEquals(ThemeMode.DARK, ThemeMode.normalize("sepia"))
+    }
+
+    @Test
+    fun `dock groups normalize duplicates and unknown sections`() {
+        val normalized = DockGroups.normalize(
+            listOf(DockGroups.TOOLS, DockGroups.TOOLS, "nonsense", DockGroups.MEDIA),
+        )
+        assertEquals(listOf(DockGroups.TOOLS, DockGroups.MEDIA), normalized)
+        assertEquals(DockGroups.all, DockGroups.normalize(emptyList()))
+        assertEquals(DockGroups.all, DockGroups.normalize(listOf("nope")))
+    }
+
+    @Test
+    fun `image fields round trip and legacy elements keep the old defaults`() {
+        val image = Element(
+            id = "e1",
+            kind = ElementKind.IMAGE,
+            x = 10f,
+            y = 20f,
+            width = 300f,
+            height = 200f,
+            label = "Chart",
+            target = "chart.png",
+            rotation = 90f,
+            cropLeft = 0.1f,
+            cropTop = 0.2f,
+            cropRight = 0.05f,
+            cropBottom = 0.1f,
+            layer = Element.LAYER_UNDER_INK,
+        )
+        val decoded = LibraryCodec.decode(
+            LibraryCodec.encode(Library(notebooks = listOf(
+                Notebook("n", "N", pages = listOf(Page("p", "P", elements = listOf(image)))),
+            ))),
+        )
+        assertEquals(image, decoded.notebooks.first().pages.first().elements.first())
+        assertEquals(0f, Element("e", ElementKind.IMAGE, 0f, 0f, 1f, 1f).rotation)
+        assertEquals(Element.LAYER_OVER_INK, Element("e", ElementKind.IMAGE, 0f, 0f, 1f, 1f).layer)
+        assertEquals(ElementKind.TEXT, ElementKind.normalize("text"))
+    }
+
+    @Test
+    fun `smart calculator respects precedence brackets and percent`() {
+        fun value(expression: String): Double {
+            val result = SmartCalc.evaluate(expression)
+            assertTrue("Expected $expression to parse", result is SmartCalc.Result.Ok)
+            return (result as SmartCalc.Result.Ok).value
+        }
+        assertEquals(84.0, value("12*(3+4)"), 0.0001)
+        assertEquals(7.0, value("3+4"), 0.0001)
+        assertEquals(16.0, value("2^4"), 0.0001)
+        assertEquals(0.5, value("50%"), 0.0001)
+        assertEquals(36.0, value("240*15%"), 0.0001)
+        assertEquals(3.0, value("sqrt(9)"), 0.0001)
+        assertEquals(-5.0, value("-(2+3)"), 0.0001)
+        assertEquals(2.0, value("log(100)"), 0.0001)
+    }
+
+    @Test
+    fun `smart calculator reports malformed input instead of throwing`() {
+        assertTrue(SmartCalc.evaluate("") is SmartCalc.Result.Error)
+        assertTrue(SmartCalc.evaluate("3+") is SmartCalc.Result.Error)
+        assertTrue(SmartCalc.evaluate("(2+3") is SmartCalc.Result.Error)
+        assertTrue(SmartCalc.evaluate("1/0") is SmartCalc.Result.Error)
+        assertTrue(SmartCalc.evaluate("sqrt(-1)") is SmartCalc.Result.Error)
+        assertTrue(SmartCalc.evaluate("nope(2)") is SmartCalc.Result.Error)
+        assertTrue(SmartCalc.evaluate("2 € 3") is SmartCalc.Result.Error)
+    }
+
+    @Test
+    fun `smart calculator formats whole and fractional answers`() {
+        assertEquals("84", SmartCalc.format(84.0))
+        assertEquals("0.5", SmartCalc.format(0.5))
+        assertEquals("1.25", SmartCalc.format(1.25))
+        assertEquals("-3", SmartCalc.format(-3.0))
+        assertTrue(SmartCalc.format(1e-7).contains("e"))
     }
 
     private fun libraryWith(schema: Int): Library {

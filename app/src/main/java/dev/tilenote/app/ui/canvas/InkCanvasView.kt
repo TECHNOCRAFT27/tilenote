@@ -1,6 +1,8 @@
 package dev.tilenote.app.ui.canvas
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,6 +15,8 @@ import android.view.ViewConfiguration
 import dev.tilenote.app.render.PageRenderer
 import dev.tilenote.core.document.edit.eraseHits
 import dev.tilenote.core.document.model.CanvasZoom
+import dev.tilenote.core.document.model.Element
+import dev.tilenote.core.document.model.ElementKind
 import dev.tilenote.core.document.model.PAGE_HEIGHT
 import dev.tilenote.core.document.model.PAGE_WIDTH
 import dev.tilenote.core.document.model.PaperStyle
@@ -20,6 +24,7 @@ import dev.tilenote.core.document.model.Pt
 import dev.tilenote.core.document.model.Stroke
 import dev.tilenote.core.document.model.ToolId
 import dev.tilenote.core.document.model.ToolKind
+import java.io.File
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -58,6 +63,9 @@ class InkCanvasView @JvmOverloads constructor(
     var strokeWidth: Float = 5.6f
     var eraserRadius: Float = 32f
 
+    /** Snap freehand input to a straight segment; the ruler toggle lives in the dock. */
+    var rulerEnabled: Boolean = false
+
     var paperStyle: String = PaperStyle.DOTS
         set(value) {
             if (field != value) {
@@ -65,6 +73,25 @@ class InkCanvasView @JvmOverloads constructor(
                 invalidate()
             }
         }
+
+    var paperColorArgb: Int = PageRenderer.PAPER_COLOR
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    /** Images with `layer == LAYER_UNDER_INK`, painted between the guide and the strokes. */
+    var underInkImages: List<Element> = emptyList()
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private val imageCache = HashMap<String, Bitmap?>()
 
     var onStroke: ((Stroke) -> Unit)? = null
     var onErase: ((Set<String>) -> Unit)? = null
@@ -82,6 +109,7 @@ class InkCanvasView @JvmOverloads constructor(
     private var drawing = false
     private var erasing = false
     private var liveWidth = 5.6f
+    private var rulerStart: Pt? = null
 
     var zoomFactor: Float = 1f
         set(value) {
@@ -179,8 +207,9 @@ class InkCanvasView @JvmOverloads constructor(
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
 
-        PageRenderer.drawPaper(canvas)
-        PageRenderer.drawGuide(canvas, paperStyle)
+        PageRenderer.drawPaper(canvas, paperColorArgb)
+        PageRenderer.drawGuide(canvas, paperStyle, paperColorArgb)
+        drawUnderInkImages(canvas)
         if (erasedIds.isEmpty()) {
             PageRenderer.drawStrokes(canvas, strokes)
         } else {
@@ -201,6 +230,38 @@ class InkCanvasView @JvmOverloads constructor(
             )
         }
         canvas.restore()
+    }
+
+    private fun drawUnderInkImages(canvas: Canvas) {
+        underInkImages.forEach { element ->
+            if (ElementKind.normalize(element.kind) != ElementKind.IMAGE) return@forEach
+            val bitmap = imageCache.getOrPut(element.target) { decodeSampled(element.target) }
+                ?: return@forEach
+            PageRenderer.drawImage(canvas, bitmap, element)
+        }
+    }
+
+    private fun decodeSampled(path: String): Bitmap? {
+        val file = File(path)
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+    }
+
+    override fun onDetachedFromWindow() {
+        imageCache.values.forEach { it?.recycle() }
+        imageCache.clear()
+        super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -304,6 +365,7 @@ class InkCanvasView @JvmOverloads constructor(
             liveWidth = strokeWidth
             livePoints.clear()
             livePoints.add(point)
+            rulerStart = point
         }
     }
 
@@ -312,6 +374,7 @@ class InkCanvasView @JvmOverloads constructor(
         erasing = false
         livePoints.clear()
         erasedIds.clear()
+        rulerStart = null
     }
 
     private fun finishStrokeGesture() {
@@ -353,6 +416,7 @@ class InkCanvasView @JvmOverloads constructor(
         }
         drawing = false
         erasing = false
+        rulerStart = null
         invalidate()
     }
 
@@ -444,6 +508,15 @@ class InkCanvasView @JvmOverloads constructor(
     private fun max(a: Float, b: Float): Float = kotlin.math.max(a, b)
 
     private fun addLive(point: Pt) {
+        val start = rulerStart
+        if (rulerEnabled && start != null) {
+            livePoints.clear()
+            livePoints.add(start)
+            val dx = point.x - start.x
+            val dy = point.y - start.y
+            if (dx * dx + dy * dy >= 4f) livePoints.add(point)
+            return
+        }
         val last = livePoints.lastOrNull()
         if (last == null) {
             livePoints.add(point)
