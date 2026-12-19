@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -230,6 +232,9 @@ private fun WorkspaceColumn(
     Box(modifier) {
         Column(Modifier.fillMaxSize()) {
             WorkspaceTopBar(state, vm, compact)
+            if (state.panels.size > 1 && !state.focus) {
+                PanelTabs(state, vm)
+            }
             WorkspaceGrid(state = state, vm = vm, modifier = Modifier.weight(1f))
             MessageBar(state, vm)
             if (!floating) {
@@ -325,6 +330,92 @@ private fun FloatingToolDock(
             )
         }
     }
+}
+
+/**
+ * Open-page strip for tiled sessions: one chip per panel with its notebook colour, the
+ * page title, and a touch-sized close target. Tapping a chip focuses that tile. It hides
+ * in Focus mode, where only the focused page matters.
+ */
+@Composable
+private fun PanelTabs(state: UiState, vm: WorkspaceViewModel) {
+    val scroll = rememberScrollState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(Ink.Panel)
+            .horizontalScroll(scroll)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        state.panels.forEach { panel ->
+            val notebook = state.notebookOf(panel)
+            val page = state.pageOf(panel)
+            val active = panel.id == state.focusedPanel?.id
+            val title = page?.title ?: "Missing page"
+            val subtitle = notebook?.title.orEmpty()
+            Row(
+                Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) Ink.Raised else Color.Transparent)
+                    .border(
+                        1.dp,
+                        if (active) Ink.BorderStrong else Color.Transparent,
+                        RoundedCornerShape(9.dp),
+                    )
+                    .clickable(role = Role.Tab) { vm.focusPanel(panel.id) }
+                    .padding(start = 9.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(if (active) Ink.Violet else Ink.Faint),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) Ink.Text else Ink.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 150.dp),
+                )
+                if (subtitle.isNotBlank()) {
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Ink.Faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 96.dp),
+                    )
+                }
+                Spacer(Modifier.width(3.dp))
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable(role = Role.Button) { vm.closePanel(panel.id) }
+                        .semantics { contentDescription = "Close $title" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(
+                        icon = AppIcons.Close,
+                        description = null,
+                        tint = if (active) Ink.Muted else Ink.Faint,
+                        size = 11.dp,
+                    )
+                }
+            }
+        }
+    }
+    HorizontalDivider(color = Ink.Hairline)
 }
 
 @Composable

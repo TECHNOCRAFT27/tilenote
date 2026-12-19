@@ -1,0 +1,31 @@
+{
+  "name": "TileNote Desktop — Notes & File Exchange",
+  "short_name": "TileNote",
+  "description": "Open and draw TileNote pages on any desktop OS and exchange libraries and media with the tablet over the local TileNote Bridge.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1ece2",
+  "theme_color": "#f1ece2",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Virtual Office dashboard",
+      "url": "/"
+    }
+  ]
+}

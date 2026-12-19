@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;width:960px;height:600px;overflow:hidden}
+body{font-family:"Inter","DejaVu Sans",system-ui,sans-serif;background:#0b0d13;color:#eef1f7;
+  background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:18px 18px}
+.card{height:100%;padding:34px 40px;display:flex;flex-direction:column;gap:18px;
+  border-top:4px solid #f5b942;background:linear-gradient(180deg,rgba(245,185,66,.09),transparent 42%)}
+.top{display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:12px;font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:#f5b942;font-weight:700}
+.logo{width:30px;height:30px;border-radius:9px;background:#f5b942;display:grid;place-items:center;color:#16120a;font-weight:900}
+.pill{font-size:12px;font-weight:700;padding:6px 12px;border-radius:99px;color:#63d3a6;background:rgba(99,211,166,.13);border:1px solid rgba(99,211,166,.35)}
+h1{margin:0;font-size:38px;letter-spacing:-.03em;line-height:1.05}
+.sub{margin-top:6px;color:#939bb4;font-size:14px;font-family:ui-monospace,monospace}
+.summary{display:inline-block;font-size:13px;font-weight:700;color:#a08cff;background:rgba(160,140,255,.12);
+  border:1px solid rgba(160,140,255,.3);padding:5px 12px;border-radius:8px}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:11px;flex:1}
+li{display:flex;gap:12px;align-items:flex-start;background:#12151f;border:1px solid #232838;
+  border-radius:12px;padding:12px 14px;font-size:16px;line-height:1.35}
+.sev{flex:none;font-size:10.5px;font-weight:800;letter-spacing:.06em;padding:3px 7px;border-radius:6px;margin-top:2px}
+.sev-p0,.sev-bug{background:rgba(248,113,113,.16);color:#f87171}
+.sev-p1{background:rgba(251,191,36,.14);color:#fbbf24}
+.sev-doc,.sev-rel{background:rgba(91,200,245,.14);color:#5bc8f5}
+.sev-pass{background:rgba(74,222,128,.14);color:#4ade80}
+.sev-ux{background:rgba(244,114,182,.16);color:#f472b6}
+.sev-qa{background:rgba(251,113,133,.16);color:#fb7185}
+.sev-idea{background:rgba(250,204,21,.16);color:#facc15}
+.foot{display:flex;justify-content:space-between;font-size:12px;color:#8a93ad;border-top:1px solid #232838;padding-top:14px}
+.foot b{color:#63d3a6}
+</style></head><body>
+<div class="card">
+  <div class="top">
+    <div class="brand"><span class="logo">▦</span> TileNote · Sub-agent proof</div>
+    <span class="pill">● report ready</span>
+  </div>
+  <div>
+    <h1>Print &amp; Export Ideas</h1>
+    <div class="sub">seat a58 · session swarm-a58</div>
+  </div>
+  <div><span class="summary">IDEA swarm · 30 new agents</span></div>
+  <ul><li><span class="sev sev-idea">IDEA</span><span>Testing PNG export clarity</span></li>
+<li><span class="sev sev-idea">IDEA</span><span>Reviewing JSON backup flow</span></li>
+<li><span class="sev sev-idea">IDEA</span><span>Checking file names are friendly</span></li></ul>
+  <div class="foot"><span><b>Outcome:</b> Queued for desktop, Android &amp; dashboard polish.</span><span>live · refresh 3s</span></div>
+</div>
+</body></html>

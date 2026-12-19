@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#f1ece2" />
+<title>TileNote Desktop · Notes & file exchange</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icon.svg" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn hide-lg" id="libToggle" aria-label="Toggle library" title="Library">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+  </button>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2" fill="rgba(255,255,255,.25)"/>
+        <rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/>
+        <rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/>
+        <rect x="13" y="13" width="7.5" height="7.5" rx="2" fill="rgba(255,255,255,.25)"/>
+      </svg>
+    </span>
+    <div>
+      <div class="brand-name">TileNote</div>
+      <div class="brand-sub">Desktop companion</div>
+    </div>
+  </div>
+  <div class="doc-title">
+    <input id="pageTitle" type="text" placeholder="Page title" aria-label="Page title" value="" />
+    <span class="crumb" id="docCrumb"></span>
+  </div>
+  <div class="top-actions">
+    <span class="pill" id="connPill"><i></i><span>Bridge offline</span></span>
+    <button class="btn ghost hide-sm" id="themeBtn" title="Switch between Glass dark and Paper light" data-tip="Theme · Glass (dark) or Paper (light) — saved for next time">Glass</button>
+    <button class="btn ghost hide-sm" id="helpBtn" title="Open the quick tutorial" data-tip="Tutorial · 6 short steps to draw, organise and share your notebook">? Help</button>
+    <button class="btn ghost hide-sm" id="saveBtn" title="Download the library JSON (also auto-saved locally)" data-tip="Save a copy · Saves locally as you draw; click to download library.json for backup">Save .json</button>
+    <button class="btn hide-sm" id="exportPngBtn" title="Export the current page as PNG">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
+      PNG
+    </button>
+    <a class="btn ghost hide-sm" href="/" target="_blank" rel="noopener" title="Open the Virtual Office dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg>
+      Office
+    </a>
+    <button class="icon-btn hide-lg" id="bridgeToggle" aria-label="Toggle bridge and files panel" title="Bridge & files">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7H7a5 5 0 000 10h2M15 7h2a5 5 0 010 10h-2M8.5 12h7"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="app">
+  <aside class="panel left" aria-label="Library">
+    <div class="panel-head">
+      <h2>Library</h2>
+      <div class="mini-actions">
+        <button class="icon-btn" id="addNotebookBtn" title="New notebook" aria-label="New notebook">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="library-scroll" id="libraryTree"></div>
+    <div class="sidebar-foot">
+      <button class="btn small ghost" id="importLibBtn" title="Load a library.json from this computer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+        Import
+      </button>
+      <button class="btn small ghost" id="newLocalBtn" title="Start a fresh empty library on this device">New</button>
+      <button class="btn small ghost danger" id="deletePageBtn" title="Delete the current page" data-tip="Delete page · Removes this page from the notebook after you confirm">Delete page</button>
+      <button class="btn small ghost danger" id="deleteNotebookBtn" title="Delete the current notebook" data-tip="Delete notebook · Removes the whole notebook and its pages after you confirm">Delete book</button>
+      <input type="file" id="importLibInput" accept="application/json,.json" hidden />
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="toolstrip" role="toolbar" aria-label="Drawing tools">
+      <div class="tool-group" role="group" aria-label="Tool">
+        <button class="tool active" data-tool="pen" title="Pen (P)" data-tip="Pen (P) · Example: sign your name or make a quick to-do sketch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 013 3L8 18.5 4 20z"/><path d="M14.5 6l3 3"/></svg>
+          <span class="hide-sm">Pen</span>
+        </button>
+        <button class="tool" data-tool="highlighter" title="Highlighter (H)" data-tip="Highlighter (H) · Example: mark a key sentence so it stands out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l-4 4h5l3-3M12 17l8-8a2 2 0 000-3l-2-2a2 2 0 00-3 0l-8 8"/><path d="M15 5l4 4"/></svg>
+          <span class="hide-sm">Marker</span>
+        </button>
+        <button class="tool" data-tool="eraser" title="Eraser (E)" data-tip="Eraser (E) · Example: rub across a stroke to remove it">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19l-4.5-4.5a1.5 1.5 0 010-2.1L12.7 3.2a1.5 1.5 0 012.1 0l5.3 5.3a1.5 1.5 0 010 2.1L11 19H8z"/><path d="M9.5 8.5l6.5 6.5M8 19h11"/></svg>
+          <span class="hide-sm">Eraser</span>
+        </button>
+      </div>
+
+      <div class="tool-group" role="group" aria-label="Ink colour">
+        <div class="swatches" id="swatches"></div>
+        <input type="color" class="color-input" id="customColor" value="#221f19" title="Custom ink colour" aria-label="Custom ink colour" />
+      </div>
+
+      <div class="tool-group">
+        <div class="size-wrap">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg>
+          <input type="range" id="sizeRange" min="1.5" max="42" step="0.5" value="5.5" aria-label="Stroke size" />
+          <span class="size-val" id="sizeVal">5.5</span>
+        </div>
+      </div>
+
+      <div class="tool-group">
+        <button class="tool" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo" data-tip="Undo · Takes back your last stroke or placed image">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 010 10h-2"/></svg>
+        </button>
+        <button class="tool" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" data-tip="Redo · Brings back something you just undid">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7l5 5-5 5"/><path d="M20 12H10a5 5 0 000 10h2"/></svg>
+        </button>
+      </div>
+
+      <div class="tool-spacer"></div>
+      <button class="btn small ghost" id="clearImagesBtn" title="Remove all placed images from this page" data-tip="Remove images · Example: clears pictures placed from Bridge files on this page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+        <span class="hide-sm">Remove images</span>
+      </button>
+      <button class="btn small" id="addPageBtn" title="Add a blank page to this notebook" data-tip="Add page · Example: start a fresh page in the current notebook">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Page
+      </button>
+    </div>
+
+    <div class="desk" id="desk">
+      <div class="page-frame tool-pen" id="pageFrame">
+        <canvas id="pageCanvas" aria-label="Note page"></canvas>
+      </div>
+      <div class="stage-empty" id="stageEmpty" hidden>
+        <div class="card">
+          <div class="brand-mark" style="margin:0 auto;width:46px;height:46px"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg></div>
+          <h2>No page open</h2>
+          <p>Create a notebook on the left, or connect to the TileNote Bridge and pull the latest library from your tablet.</p>
+          <button class="btn primary" id="emptyCreateBtn">Create a notebook</button>
+        </div>
+      </div>
+    </div>
+    <div class="stage-hint" id="stageHint">Draw with a mouse, trackpad or pen · two-finger scroll to pan · the page auto-saves on this device</div>
+  </main>
+
+  <aside class="panel right" aria-label="Bridge and file exchange">
+    <section class="side-section">
+      <h3>Bridge <span class="pill" id="sidePill"><i></i>checking…</span></h3>
+      <p class="side-note">Connect to the TileNote Bridge running on your laptop or tablet to exchange files. Same Wi-Fi, no account.</p>
+      <div class="field">
+        <input id="bridgeUrl" type="url" placeholder="http://localhost:8787" spellcheck="false" aria-label="Bridge URL" />
+        <button class="btn small primary" id="connectBtn">Connect</button>
+      </div>
+      <div class="device-line" id="deviceLine"></div>
+    </section>
+
+    <section class="side-section">
+      <h3>Library exchange</h3>
+      <p class="side-note">Push this desktop library to the bridge for your tablet, or pull the latest <code>library.json</code> the tablet uploaded.</p>
+      <div class="sync-actions">
+        <button class="btn small primary" id="uploadLibBtn" title="Upload this library to the bridge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M8 8l4-4 4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+          Upload
+        </button>
+        <button class="btn small" id="downloadLibBtn" title="Download the latest library uploaded to the bridge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M8 12l4 4 4-4M4 17v2a1 1 0 001 1h14a1 1 0 001-1v-2"/></svg>
+          Pull latest
+        </button>
+      </div>
+      <label class="upload-drop" id="uploadDrop" for="fileInput">
+        <input type="file" id="fileInput" multiple />
+        Drop files here or <strong>browse</strong> to upload media, PDFs, exports…
+      </label>
+    </section>
+
+    <section class="side-section">
+      <h3>Bridge files <span class="count" id="fileCount" style="font-family:var(--mono);font-weight:500;letter-spacing:0;text-transform:none"></span></h3>
+      <div class="files-filter" id="filesFilter">
+        <button class="fchip active" data-kind="">All</button>
+        <button class="fchip" data-kind="library">Library</button>
+        <button class="fchip" data-kind="image">Images</button>
+        <button class="fchip" data-kind="audio">Audio</button>
+        <button class="fchip" data-kind="export">Exports</button>
+        <button class="fchip" data-kind="other">Other</button>
+      </div>
+      <div class="file-list" id="fileList"></div>
+    </section>
+  </aside>
+</div>
+
+<footer class="statusbar">
+  <span id="statusPage">Page</span>
+  <span id="statusLib">Local library</span>
+  <span class="grow"></span>
+  <span id="savedState" class="saved">Saved locally</span>
+</footer>
+
+<div class="modal-backdrop" id="helpModal" hidden>
+  <div class="modal glass-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-head">
+      <div><h2 id="helpTitle">Welcome to TileNote</h2><p>A simple drawing book for everyday notes.</p></div>
+      <button class="icon-btn" id="helpClose" aria-label="Close tutorial" title="Close">✕</button>
+    </div>
+    <ol class="help-steps">
+      <li><span class="hs-ico">✎</span><div><b>1 · Draw</b><p>Pick the Pen, Marker or Eraser. Press <code>P</code>, <code>H</code> or <code>E</code> to switch quickly.</p></div></li>
+      <li><span class="hs-ico">📖</span><div><b>2 · Make a notebook</b><p>Press <b>+</b> beside Library. Add pages with <b>+ Page</b>. Click a page in the list to open it.</p></div></li>
+      <li><span class="hs-ico">🗑</span><div><b>3 · Delete what you don't need</b><p><b>Delete page</b>, <b>Delete book</b>, and <b>Remove images</b> are in the toolbar. Bridge files have their own trash button.</p></div></li>
+      <li><span class="hs-ico">↔</span><div><b>4 · Share with your tablet</b><p>On the right type the bridge address printed on your laptop, press <b>Connect</b>, then <b>Upload</b> or <b>Pull latest</b>.</p></div></li>
+      <li><span class="hs-ico">🖼</span><div><b>5 · Add pictures</b><p>Drop an image in the Bridge panel, then press the <b>+</b> on that file to place it on the current page.</p></div></li>
+      <li><span class="hs-ico">💾</span><div><b>6 · It saves itself</b><p>Everything saves in this browser as you draw. Use <b>Save .json</b> or <b>PNG</b> for a backup or to print.</p></div></li>
+    </ol>
+    <div class="modal-foot">
+      <span class="help-note">Hover any button to see what it does, with an example.</span>
+      <button class="btn primary" id="helpDone">Start drawing</button>
+    </div>
+  </div>
+</div>
+<div class="tip-bubble" id="tipBubble" role="tooltip" hidden></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

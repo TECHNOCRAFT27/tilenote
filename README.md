@@ -51,9 +51,50 @@ a Jetpack Compose shell around a custom Android `View` that draws ink with `Canv
   schema did not need a migration.
 - Search across notebook titles, subjects, and page titles.
 
-M2 is still deliberately small. There is no account, sync, telemetry, cloud, stylus
-pressure, tilt, hover, palm rejection, full text editing layer, page reordering, or
-partial-pixel erasing. Network access is declared only for the opt-in assistant.
+M2 is still deliberately small. There is no account, telemetry, cloud, stylus pressure,
+tilt, hover, palm rejection, full text editing layer, page reordering, or partial-pixel
+erasing. Network access is used only by the opt-in assistant and the opt-in local Bridge.
+
+## Desktop companion, Bridge, and live office
+
+Three pieces ship alongside the tablet app, all from the same repository and with no
+build step or third-party dependency:
+
+- **Bridge** (`bridge/`) — a Python 3 standard-library server that stores files in
+  SQLite, serves both web apps, and exposes a REST + Server-Sent Events API on the LAN.
+- **Desktop companion** (`web/desktop/`) — an installable PWA at `/desktop/` that opens
+  the same `library.json` the tablet writes, draws with pen/highlighter/eraser, exports
+  PNG, and pushes or pulls the library and its media. It now opens in a **Glass dark**
+  theme (switch to Paper light), shows a six-step first-run tutorial, explains every
+  tool button with a hover tip + example, and can delete pages, notebooks and placed
+  images as well as bridge files.
+- **Virtual office** (`web/dashboard/`) — a live floor plan at `/` with ten
+  departments, sixty agent seats, full-text search and status filters, an org chart,
+  an activity feed, live standup and per-agent inspectors, updated over SSE.
+- **Download site** (`web/site/`) — a plain-language glass landing page at `/site/`
+  with download links, feature cards and a 30-second getting-started guide.
+
+```bash
+python3 bridge/server.py --demo     # dashboard at http://localhost:8787/
+python3 bridge/test_bridge.py       # 20 end-to-end HTTP tests
+python3 bridge/subagent_feed.py     # stream audit + UX swarm onto the dashboard
+```
+
+`subagent_feed.py` uploads a proof card per sub-agent and reports all 36 seats (the
+original 6 audit agents plus 30 new UX, experience-QA and innovation agents) every 3
+seconds, so the dashboard shows each one's screenshot, short description, status and
+progress live. Regenerate the 36 cards with `python3 bridge/make_subagent_proof.py`; the
+rendered PNGs and their source HTML live in [`docs/subagent-proof/`](docs/subagent-proof/).
+
+Startup prints the LAN URL to open on the tablet or laptop. On the tablet, Settings →
+**Bridge & file exchange** takes that URL; **Push** uploads the library and its media,
+**Pull** fetches the newest library and asks before replacing the local one. Push is
+additive — earlier library versions stay on the bridge until deleted.
+
+The API is intentionally unauthenticated and cleartext: it is for a trusted home or
+office network. Put it behind a TLS reverse proxy with authentication before exposing it
+beyond one. The full endpoint list, agent report schema, and storage layout are in
+[`docs/bridge-protocol.md`](docs/bridge-protocol.md).
 
 ## Layout
 
@@ -123,9 +164,22 @@ core/document/               pure Kotlin/JVM, no Android imports
   codec/                     versioned kotlinx.serialization envelope
   store/                     atomic file store with backup
   edit/                      undo stack, eraser hit-testing
+bridge/                      Python 3 stdlib Bridge: REST, SSE, SQLite, static hosting
+  server.py                  HTTP API, SSE hub, demo simulator, LAN URLs
+  storage.py                 SQLite schema, blobs, agents, events, office snapshot
+  org.py                     ten departments, sixty stable agent seats + UX swarm tasks
+  test_bridge.py             end-to-end HTTP suite
+  subagent_feed.py           live sub-agent proof stream (screenshots + reports, 3s)
+  make_subagent_proof.py     renders the proof cards in docs/subagent-proof/
+web/dashboard/               live virtual-office dashboard (served at /)
+web/desktop/                 installable desktop companion PWA (served at /desktop/)
+web/site/                    glass download / landing page (served at /site/)
+docs/subagent-proof/         per-sub-agent work screenshots shown on the dashboard
+docs/screenshots/            dashboard/desktop captures used in docs
 cli/tilenote                 Python 3 standard library CLI
 docker/Dockerfile.android    JDK 21 + Android SDK 36 + Gradle 8.14.8
 docs/adr/                    architecture decisions
+docs/bridge-protocol.md      Bridge endpoints, report schema, storage, limits
 docs/device-testing.md       tablet setup and acceptance checklist
 prototype/                   throwaway HTML exploration (not built or shipped)
 ```

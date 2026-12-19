@@ -248,6 +248,9 @@ fun SettingsScreen(
                     }
                 }
                 item {
+                    BridgeSettingsCard(state, vm)
+                }
+                item {
                     AssistantSettingsCard()
                 }
                 item {
@@ -725,6 +728,106 @@ private fun SavedThemes(vm: WorkspaceViewModel, saved: List<SavedTheme>) {
         ) {
             Text("Save")
         }
+    }
+}
+
+@Composable
+private fun BridgeSettingsCard(state: UiState, vm: WorkspaceViewModel) {
+    var url by remember { mutableStateOf(state.bridgeUrl) }
+    var confirmPull by remember { mutableStateOf(false) }
+    val failed = state.bridgeStatus.startsWith("Push failed") || state.bridgeStatus.startsWith("Pull failed")
+
+    SettingsCard("Bridge & file exchange") {
+        Text(
+            text = "Exchange this library and its images, audio and exports with the TileNote " +
+                "desktop companion on your laptop. The bridge runs on your own Wi-Fi; nothing " +
+                "is sent anywhere else, and only when you press a button below.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Ink.Muted,
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it.trim().take(200) },
+            singleLine = true,
+            label = { Text("Bridge address") },
+            placeholder = { Text("http://192.168.1.20:8787") },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            colors = settingsFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { vm.bridgePush(url) },
+                enabled = !state.bridgeBusy,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.Text),
+                border = BorderStroke(1.dp, Ink.Hairline),
+            ) {
+                Text(if (state.bridgeBusy) "Working…" else "Push to laptop")
+            }
+            OutlinedButton(
+                onClick = { confirmPull = true },
+                enabled = !state.bridgeBusy,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.Text),
+                border = BorderStroke(1.dp, Ink.Hairline),
+            ) {
+                Text("Pull latest")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = state.bridgeStatus.ifBlank {
+                "On the laptop run python3 bridge/server.py, then open the printed address " +
+                    "for the Virtual Office dashboard and /desktop/ for the companion app."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = when {
+                state.bridgeBusy -> Ink.Violet
+                failed -> Ink.Danger
+                state.bridgeStatus.startsWith("Pulled") || state.bridgeStatus.startsWith("Library") -> Ink.Success
+                else -> Ink.Muted
+            },
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Pushing never changes this tablet. Pulling replaces the library on this " +
+                "tablet with the newest one on the bridge; media placed on the desktop is " +
+                "downloaded into app-private storage automatically.",
+            style = MaterialTheme.typography.labelSmall,
+            color = Ink.Faint,
+        )
+    }
+
+    if (confirmPull) {
+        AlertDialog(
+            onDismissRequest = { confirmPull = false },
+            title = { Text("Pull from the bridge?") },
+            text = {
+                Text(
+                    "The library on this tablet will be replaced by the newest library.json on " +
+                        "the bridge. Push first if you want to keep the current pages.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmPull = false
+                        vm.bridgePull(url)
+                    },
+                ) {
+                    Text("Pull and replace", color = Ink.Violet)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPull = false }) {
+                    Text("Cancel", color = Ink.Muted)
+                }
+            },
+            containerColor = Ink.Panel,
+            titleContentColor = Ink.Text,
+            textContentColor = Ink.Muted,
+        )
     }
 }
 

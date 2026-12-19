@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import dev.tilenote.app.bridge.BridgeClient
 import dev.tilenote.app.export.ExportFormat
 import dev.tilenote.app.export.PageExporter
 import dev.tilenote.app.ui.media.readAudioDurationMs
@@ -137,6 +138,10 @@ data class UiState(
     val storePath: String = "",
     val saveError: String? = null,
     val message: String? = null,
+    /** Optional local TileNote Bridge (Settings → Bridge). Never contacted until asked. */
+    val bridgeUrl: String = "",
+    val bridgeBusy: Boolean = false,
+    val bridgeStatus: String = "",
 ) {
     val focusedPanel: PagePanelState?
         get() = panels.firstOrNull { it.id == focusedPanelId } ?: panels.firstOrNull()
@@ -194,6 +199,11 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val main = Handler(Looper.getMainLooper())
     private val histories = HashMap<String, UndoRedo<PanelContent>>()
+    private val bridgeClient = BridgeClient(app)
+    private val bridgePrefs = app.getSharedPreferences("bridge", Context.MODE_PRIVATE)
+    private val network = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "tilenote-bridge").apply { isDaemon = true }
+    }
     private val _state = MutableStateFlow(UiState(storePath = store.path))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -208,6 +218,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             null
         }
+        val savedBridge = bridgePrefs.getString("url", "").orEmpty()
         _state.value = _state.value.copy(
             library = loaded.copy(
                 lastNotebookId = notebook?.id,
@@ -218,6 +229,12 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             colorArgb = InkArgb.defaultFor(loaded.settings.theme.pageArgb),
             foldersVisible = loaded.settings.ui.foldersVisible,
             pagesVisible = loaded.settings.ui.pagesVisible,
+            bridgeUrl = savedBridge,
+            bridgeStatus = if (savedBridge.isBlank()) {
+                ""
+            } else {
+                "Bridge address saved on this device. Push or pull when you are on the same Wi-Fi."
+            },
         ).withFlags()
     }
 
@@ -1093,6 +1110,106 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /**
+     * Sends this tablet's library and referenced media to the laptop bridge. Local data is
+     * untouched, so a failed upload leaves the tablet exactly as it was.
+     */
+    fun bridgePush(rawUrl: String) {
+        val base = saveBridgeUrl(rawUrl)
+        if (base == null) {
+            _state.update { it.copy(bridgeStatus = BridgeClient.INVALID_URL) }
+            notify(BridgeClient.INVALID_URL)
+            return
+        }
+        if (_state.value.bridgeBusy) return
+        val library = _state.value.library
+        _state.update { it.copy(bridgeBusy = true, bridgeStatus = "Uploading library and media to $base…") }
+        network.execute {
+            try {
+                val result = bridgeClient.pushLibrary(base, library)
+                val detail = buildString {
+                    append(if (result.libraryCreated) "Library uploaded" else "Library already up to date on the bridge")
+                    append(" · ").append(result.mediaUploaded).append(" media uploaded")
+                    if (result.mediaDeduped > 0) {
+                        append(", ").append(result.mediaDeduped).append(" already there")
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        bridgeBusy = false,
+                        bridgeStatus = "$detail (${result.bytes / 1024} KB). Dashboard: $base/",
+                    )
+                }
+                notify("Bridge: $detail.")
+            } catch (error: Exception) {
+                val reason = error.message ?: error::class.simpleName ?: "unknown error"
+                _state.update { it.copy(bridgeBusy = false, bridgeStatus = "Push failed: $reason") }
+                notify("Bridge push failed: $reason")
+            }
+        }
+    }
+
+    /** Replaces the local library with the newest one on the bridge after the user confirms. */
+    fun bridgePull(rawUrl: String) {
+        val base = saveBridgeUrl(rawUrl)
+        if (base == null) {
+            _state.update { it.copy(bridgeStatus = BridgeClient.INVALID_URL) }
+            notify(BridgeClient.INVALID_URL)
+            return
+        }
+        if (_state.value.bridgeBusy) return
+        _state.update { it.copy(bridgeBusy = true, bridgeStatus = "Pulling the latest library from $base…") }
+        val mediaDir = File(getApplication<Application>().filesDir, "media")
+        network.execute {
+            try {
+                val pulled = bridgeClient.pullLibrary(base, mediaDir)
+                main.post { applyPulledLibrary(pulled, base) }
+            } catch (error: Exception) {
+                val reason = error.message ?: error::class.simpleName ?: "unknown error"
+                _state.update { it.copy(bridgeBusy = false, bridgeStatus = "Pull failed: $reason") }
+                notify("Bridge pull failed: $reason")
+            }
+        }
+    }
+
+    private fun saveBridgeUrl(raw: String): String? {
+        val base = BridgeClient.normalizeUrl(raw) ?: return null
+        bridgePrefs.edit().putString("url", base).apply()
+        _state.update { it.copy(bridgeUrl = base) }
+        return base
+    }
+
+    private fun applyPulledLibrary(pulled: Library, base: String) {
+        val notebook = pulled.notebooks.firstOrNull { it.id == pulled.lastNotebookId }
+            ?: pulled.notebooks.firstOrNull()
+        val page = notebook?.pages?.firstOrNull { it.id == pulled.lastPageId }
+            ?: notebook?.pages?.firstOrNull()
+        val panel = if (notebook != null && page != null) {
+            PagePanelState(UUID.randomUUID().toString(), notebook.id, page.id)
+        } else {
+            null
+        }
+        histories.clear()
+        val pages = pulled.pageCount
+        val notebooks = pulled.notebooks.size
+        _state.update { st ->
+            st.copy(
+                library = pulled.copy(lastNotebookId = notebook?.id, lastPageId = page?.id),
+                panels = listOfNotNull(panel),
+                focusedPanelId = panel?.id,
+                maximizedPanelId = null,
+                compactOpen = false,
+                canUndo = false,
+                canRedo = false,
+                bridgeBusy = false,
+                bridgeStatus = "Pulled $notebooks notebooks · $pages pages from $base",
+                section = Section.WORKSPACE,
+                message = "Synced from the bridge: $notebooks notebooks, $pages pages.",
+            ).withFlags()
+        }
+        persist()
     }
 
     fun clearLibrary() {

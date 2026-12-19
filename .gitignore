@@ -9,3 +9,25 @@ local.properties
 .DS_Store
 captures/
 *.hprof
+
+# Python / Bridge runtime
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+bridge.db
+bridge.db-wal
+bridge.db-shm
+*.sqlite
+*.sqlite3
+.tilenote-bridge/
+
+# Local logs / archives
+*.log
+*.tmp
+/docs.zip
+
+# Signing material must never be committed
+*.keystore
+*.jks
+keystore.properties
