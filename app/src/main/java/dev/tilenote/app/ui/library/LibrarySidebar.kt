@@ -77,6 +77,7 @@ fun LibrarySidebar(
         (subject == null || notebook.folder == subject) && notebook.matches(query)
     }
     var rename by remember { mutableStateOf<RenameTarget?>(null) }
+    var deleting by remember { mutableStateOf<DeleteTarget?>(null) }
     val searchFocus = remember { FocusRequester() }
 
     LaunchedEffect(searchRequest) {
@@ -164,6 +165,9 @@ fun LibrarySidebar(
                         onRename = {
                             rename = RenameTarget(notebook.id, null, notebook.title)
                         },
+                        onDelete = {
+                            deleting = DeleteTarget(notebook.id, null, notebook.title)
+                        },
                     )
                 }
                 val expanded = notebook.id == state.notebook?.id || query.isNotBlank()
@@ -199,6 +203,9 @@ fun LibrarySidebar(
                                 onSplit = { vm.openInNewPanel(notebook.id, page.id) },
                                 onRename = {
                                     rename = RenameTarget(notebook.id, page.id, page.title)
+                                },
+                                onDelete = {
+                                    deleting = DeleteTarget(notebook.id, page.id, page.title)
                                 },
                             )
                         }
@@ -255,6 +262,49 @@ fun LibrarySidebar(
                 }
                 rename = null
             },
+        )
+    }
+
+    deleting?.let { target ->
+        val isNotebook = target.pageId == null
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = {
+                Text(
+                    if (isNotebook) "Delete this notebook?" else "Delete this page?",
+                    color = Ink.Text,
+                )
+            },
+            text = {
+                Text(
+                    if (isNotebook) {
+                        "“${target.title}” and all its pages will be removed. This cannot be undone."
+                    } else {
+                        "“${target.title}” will be removed. This cannot be undone."
+                    },
+                    color = Ink.Muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (target.pageId == null) {
+                            vm.deleteNotebook(target.notebookId)
+                        } else {
+                            vm.deletePage(target.notebookId, target.pageId)
+                        }
+                        deleting = null
+                    },
+                ) {
+                    Text("Delete", color = Ink.Danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) {
+                    Text("Keep", color = Ink.Muted)
+                }
+            },
+            containerColor = Ink.Panel,
         )
     }
 }
@@ -400,6 +450,7 @@ private fun NotebookHeader(
     onOpen: () -> Unit,
     onAddPage: () -> Unit,
     onRename: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -459,6 +510,10 @@ private fun NotebookHeader(
                     text = { Text("New page", color = Ink.Text) },
                     onClick = { menu = false; onAddPage() },
                 )
+                DropdownMenuItem(
+                    text = { Text("Delete notebook", color = Ink.Danger) },
+                    onClick = { menu = false; onDelete() },
+                )
             }
         }
     }
@@ -472,6 +527,7 @@ private fun PageRow(
     onOpen: () -> Unit,
     onSplit: () -> Unit,
     onRename: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -528,6 +584,10 @@ private fun PageRow(
                 DropdownMenuItem(
                     text = { Text("Open in a new panel", color = Ink.Text) },
                     onClick = { menu = false; onSplit() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete page", color = Ink.Danger) },
+                    onClick = { menu = false; onDelete() },
                 )
             }
         }
@@ -609,6 +669,12 @@ private data class RenameTarget(
     val notebookId: String,
     val pageId: String?,
     val current: String,
+)
+
+private data class DeleteTarget(
+    val notebookId: String,
+    val pageId: String?,
+    val title: String,
 )
 
 private val Notebook.folder: String get() = subject.ifBlank { "Unfiled" }

@@ -752,6 +752,80 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    /** Deletes a page after the sidebar confirms; open panels move to the nearest page. */
+    fun deletePage(notebookId: String, pageId: String) {
+        val current = _state.value
+        val notebook = current.library.notebooks.firstOrNull { it.id == notebookId } ?: return
+        val index = notebook.pages.indexOfFirst { it.id == pageId }
+        if (index < 0) return
+        val title = notebook.pages[index].title
+        val remaining = notebook.pages.filterNot { it.id == pageId }
+        val replacement = remaining.getOrNull(index.coerceAtMost(remaining.lastIndex))
+        val now = System.currentTimeMillis()
+        current.panels
+            .filter { it.notebookId == notebookId && it.pageId == pageId }
+            .forEach { histories.remove(it.id) }
+        _state.update { st ->
+            val panels = st.panels.mapNotNull { panel ->
+                if (panel.notebookId != notebookId || panel.pageId != pageId) {
+                    panel
+                } else {
+                    replacement?.let { panel.copy(pageId = it.id) }
+                }
+            }
+            val nextFocus = st.focusedPanelId?.takeIf { id -> panels.any { it.id == id } }
+                ?: panels.firstOrNull()?.id
+            st.copy(
+                library = st.library.copy(
+                    notebooks = st.library.notebooks.map { candidate ->
+                        if (candidate.id == notebookId) {
+                            candidate.copy(pages = remaining, updatedAt = now)
+                        } else {
+                            candidate
+                        }
+                    },
+                ),
+                panels = panels,
+                focusedPanelId = nextFocus,
+                maximizedPanelId = st.maximizedPanelId?.takeIf { id -> panels.any { it.id == id } },
+                focus = st.focus && panels.isNotEmpty(),
+                compactOpen = panels.isNotEmpty() && st.compactOpen,
+                message = "Deleted page “$title”.",
+            ).withFlags().syncLast()
+        }
+        persist()
+    }
+
+    /** Deletes a whole notebook; panels showing it close and its history is dropped. */
+    fun deleteNotebook(notebookId: String) {
+        val current = _state.value
+        val notebook = current.library.notebooks.firstOrNull { it.id == notebookId } ?: return
+        val remaining = current.library.notebooks.filterNot { it.id == notebookId }
+        current.panels.filter { it.notebookId == notebookId }.forEach { histories.remove(it.id) }
+        _state.update { st ->
+            val panels = st.panels.filterNot { it.notebookId == notebookId }
+            val nextFocus = st.focusedPanelId?.takeIf { id -> panels.any { it.id == id } }
+                ?: panels.firstOrNull()?.id
+            st.copy(
+                library = st.library.copy(
+                    notebooks = remaining,
+                    lastNotebookId = st.library.lastNotebookId.takeUnless { it == notebookId },
+                    lastPageId = st.library.lastPageId.takeUnless { id -> notebook.pages.any { it.id == id } },
+                ),
+                panels = panels,
+                focusedPanelId = nextFocus,
+                maximizedPanelId = st.maximizedPanelId?.takeIf { id -> panels.any { it.id == id } },
+                focus = st.focus && panels.isNotEmpty(),
+                compactOpen = panels.isNotEmpty() && st.compactOpen,
+                selectedSubject = st.selectedSubject?.takeIf { subject ->
+                    remaining.any { it.subject.ifBlank { "Unfiled" } == subject }
+                },
+                message = "Deleted notebook “${notebook.title}”.",
+            ).withFlags().syncLast()
+        }
+        persist()
+    }
+
     fun addLink(rawUrl: String, label: String) {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return
